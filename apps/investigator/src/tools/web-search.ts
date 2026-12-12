@@ -32,7 +32,18 @@ export function createWebSearchTool(
   return {
     ...WEB_SEARCH,
     execute: async (_toolCallId, params, signal) => {
-      const results = await client.search(params.query, signal);
+      let results;
+      try {
+        results = await client.search(params.query, signal);
+      } catch (error) {
+        // The provider's error body reaches the model verbatim through Pi; escape it like results.
+        throw new Error(
+          escapeEnvelopeText(error instanceof Error ? error.message : String(error)),
+          {
+            cause: error,
+          },
+        );
+      }
       // Every URL shown to the model becomes fetchable in this investigation, and only those
       // (PRD-12 §4.1 D1).
       for (const result of results) allowlist.add(result.url);

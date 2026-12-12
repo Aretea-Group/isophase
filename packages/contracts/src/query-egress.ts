@@ -24,14 +24,25 @@ const GAP = String.raw`(?:\s|//[^\n]*(?:\n|$))*`;
 /** Named anywhere as a word: these exist only to read outside data. */
 const EXTERNAL_WORDS = /\b(externaldata|external_table)\b/i;
 
-/** Cross-cluster calls, which connect to whatever cluster URI the query names. */
-const EXTERNAL_CALLS = new RegExp(String.raw`\b(adx|cluster)${GAP}\(`, "i");
+/**
+ * Cross-cluster calls, which connect to whatever cluster URI the query names — bare (`adx (`) or as
+ * a bracket-quoted name (`['adx'](`).
+ */
+const EXTERNAL_CALLS = new RegExp(
+  String.raw`(?:\b(adx|cluster)|\[\s*(['"])(adx|cluster)\2\s*\])${GAP}\(`,
+  "i",
+);
 
-/** `evaluate`, any `hint.x = y` pairs, then the plugin name. */
+/**
+ * `evaluate` and any `hint.x = y` pairs; whatever follows is the plugin, read separately so that
+ * anything other than a bare allowlisted name — a bracket-quoted name, an invisible character —
+ * is refused rather than skipped.
+ */
 const EVALUATE = new RegExp(
-  String.raw`\bevaluate\b${GAP}((?:hint\.\w+${GAP}=${GAP}[\w.]+${GAP})*)([A-Za-z_]\w*)`,
+  String.raw`\bevaluate\b${GAP}(?:hint\.\w+${GAP}=${GAP}[\w.]+${GAP})*`,
   "gi",
 );
+const PLUGIN_NAME = /^([A-Za-z_]\w*)/;
 
 /**
  * Plugins that compute over the rows they are given and nothing else.
@@ -77,13 +88,15 @@ export function usesExternalAccess(query: string): string | undefined {
   if (word?.[1] !== undefined) return word[1];
 
   const call = EXTERNAL_CALLS.exec(query);
-  if (call?.[1] !== undefined) return `${call[1]}()`;
+  const callName = call?.[1] ?? call?.[3];
+  if (callName !== undefined) return `${callName}()`;
 
   for (const match of query.matchAll(EVALUATE)) {
-    const plugin = match[2];
-    if (plugin !== undefined && !LOCAL_EVALUATE_PLUGINS.has(plugin.toLowerCase())) {
-      return `evaluate ${plugin}`;
-    }
+    const rest = query.slice(match.index + match[0].length);
+    const plugin = PLUGIN_NAME.exec(rest)?.[1];
+    // Fails closed: no readable bare name is as much a refusal as a name off the list.
+    if (plugin === undefined) return "evaluate";
+    if (!LOCAL_EVALUATE_PLUGINS.has(plugin.toLowerCase())) return `evaluate ${plugin}`;
   }
   return undefined;
 }

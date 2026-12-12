@@ -146,12 +146,17 @@ function defangSummary(summary: SummaryRecord): SummaryRecord {
   };
 }
 
-/** `https://evil.example/p` → `hxxps://evil[.]example/p`, in any letter case. */
+/**
+ * `https://evil.example/p` → `hxxps://evil[.]example/p`, in any letter case.
+ *
+ * No word boundary before the scheme, so `see_https://…` and `ref1https://…` are caught, and any
+ * run of slashes after the colon, so `https:///evil.example` is too.
+ */
 export function defangUrls(text: string): string {
   return text.replaceAll(
-    /\b(h)(tt)(ps?):\/\/([^\s/?#]+)/gi,
-    (_match, h: string, tt: string, scheme: string, host: string) =>
-      `${h}${tt.replaceAll(/t/gi, (t) => (t === "T" ? "X" : "x"))}${scheme}://${host.replaceAll(".", "[.]")}`,
+    /(h)(tt)(ps?):(\/\/+)([^\s/?#]*)/gi,
+    (_match, h: string, tt: string, scheme: string, slashes: string, host: string) =>
+      `${h}${tt.replaceAll(/t/gi, (t) => (t === "T" ? "X" : "x"))}${scheme}:${slashes}${host.replaceAll(".", "[.]")}`,
   );
 }
 

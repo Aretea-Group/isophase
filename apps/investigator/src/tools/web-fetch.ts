@@ -39,13 +39,27 @@ export function createWebFetchTool(
   return {
     ...WEB_FETCH,
     execute: async (_toolCallId, params, signal) => {
-      if (!allowlist.allows(params.url)) {
+      const allowed = allowlist.match(params.url);
+      if (allowed === undefined) {
         throw new Error(
           "web_fetch can only open a URL that web_search returned earlier in this investigation. " +
             "Search for the page first, then fetch one of the result URLs.",
         );
       }
-      const page = await client.fetchPage(params.url, signal);
+      let page;
+      try {
+        page = await client.fetchPage(allowed, signal);
+      } catch (error) {
+        // Error text can carry server-controlled headers (status text, Content-Type, Location),
+        // and Pi hands a thrown message to the model verbatim. Escaped like the envelope, so a
+        // hostile server cannot forge a tag through a failure either (PRD-12 Goal 3).
+        throw new Error(
+          escapeEnvelopeText(error instanceof Error ? error.message : String(error)),
+          {
+            cause: error,
+          },
+        );
+      }
       const retrieved = new Date().toISOString();
 
       return {

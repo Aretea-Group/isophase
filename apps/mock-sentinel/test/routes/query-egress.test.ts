@@ -51,6 +51,11 @@ describe("POST /query egress guard", () => {
     for (const body of bodies) {
       expect(body).toMatchObject({ error: { code: "query_error" } });
     }
+    expect(bodies.map((body) => (body as { error: { details: unknown } }).error.details)).toEqual([
+      { rejected: "externaldata" },
+      { rejected: "ADX()" },
+      { rejected: "evaluate sql_request" },
+    ]);
     expect(seen).toHaveLength(0);
   });
 

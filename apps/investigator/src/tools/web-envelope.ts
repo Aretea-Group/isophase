@@ -52,15 +52,18 @@ export class FetchAllowlist {
   }
 
   /**
-   * Whether the model's argument names a URL search returned.
+   * The search-returned URL the model's argument names, or `undefined` when it names none.
    *
    * The model sees result URLs escaped (`&amp;`), so the lookup also tries the decoded form.
-   * Decoding can only ever produce a URL search returned, so it widens nothing.
+   * Decoding can only ever produce a URL search returned, so it widens nothing. The caller fetches
+   * the URL returned here, never the raw argument: `?a=1&amp;b=2` sent as written is a different
+   * query string.
    */
-  allows(raw: string): boolean {
-    return [raw, unescapeEnvelopeText(raw)].some((candidate) => {
+  match(raw: string): string | undefined {
+    for (const candidate of [raw, unescapeEnvelopeText(raw)]) {
       const key = allowlistKey(candidate);
-      return key !== undefined && this.#urls.has(key);
-    });
+      if (key !== undefined && this.#urls.has(key)) return key;
+    }
+    return undefined;
   }
 }

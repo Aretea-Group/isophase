@@ -286,6 +286,20 @@ describe("PRD-12 AC5 — URLs in the published comment are defanged", () => {
     }
     const full = findingsComment("a1", steered);
     expect(full).toContain("HXXPS://Evil[.]Example/p");
+
+    const dodges = {
+      ...SUMMARY,
+      keyEvidence: [
+        "see_https://evil.example/p",
+        "ref1https://evil.example/p",
+        "https:///evil.example/p",
+      ],
+    };
+    const dodged = findingsComment("a1", dodges);
+    expect(dodged).not.toMatch(/https?:\/\//i);
+    expect(dodged).toContain("see_hxxps://evil[.]example/p");
+    expect(dodged).toContain("ref1hxxps://evil[.]example/p");
+    expect(dodged).toContain("hxxps:///evil[.]example/p");
     expect(full).toContain("hxxp://other[.]example");
     expect(full).toContain("hxxps://c2[.]example:8443/x");
   });
