@@ -24,6 +24,7 @@ and why. `architecture.md` predates PRD-2 and is annotated where ADR 005 superse
 | [`research-defender-api.md`](./research-defender-api.md) | **Research** — PRD-8 Phase 0. §1–§8 are the desk half: what Microsoft's documentation settles about the Graph security API and what it contradicts itself on. §9 is the live half, measured against a real tenant, including the two findings that reversed the design. Every claim tagged documented / inferred / contradictory / measured |
 | [`defender-setup.md`](./defender-setup.md) | **Setup** — PRD-8 Phase 0. The Entra app registration, the two read-only Graph application permissions and the admin consent `bun run probe:defender` needs. Tenant-free by construction |
 | [`research-console-write-path.md`](./research-console-write-path.md) | **Research** — roadmap §6, the console write path. Verdict: buildable in ~1k lines, no new dependency. Not a PRD; nothing in it is built |
+| [`research-correlation-benchmarks.md`](./research-correlation-benchmarks.md) | **Research** — roadmap §14, cross-source correlation benchmark candidates. ExCyTIn-Bench first, plus a one-incident pilot. Not a PRD; no data imported |
 | [`research-run-comparability.md`](./research-run-comparability.md) | **Research** — roadmap §9, why runs are not comparable today. The measurements behind PRD-6 |
 | [`roadmap.md`](./roadmap.md) | Forward-looking capabilities and follow-up work |
 | [`training-lab-data.md`](./training-lab-data.md) | Verified telemetry source reference (ADR 001 spike result) |
