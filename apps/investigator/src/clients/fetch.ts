@@ -1,3 +1,15 @@
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+
+import {
+  assertFetchableUrl,
+  assertPublicAnswer,
+  bareHost,
+  isNonPublicAddress,
+  isRedirect,
+  nextHop,
+} from "./destination.ts";
+
 export interface WebPage {
   url: string;
   title: string;
@@ -17,31 +29,6 @@ export interface HttpWebFetchClientOptions {
 }
 
 const TEXTUAL = /^(?:text\/|application\/(?:json|xml|xhtml\+xml|.*\+json))/i;
-
-/**
- * Reject anything that is not a plain, credential-free https URL.
- *
- * This is hygiene rather than a security boundary. The exposure `web_fetch` adds is prompt
- * injection — untrusted page text aimed at the model — and no amount of address filtering touches
- * that; it is handled by framing and instruction instead (ADR 005). What this does buy is a clear
- * error for the model when it invents a malformed or non-web URL.
- */
-export function assertFetchableUrl(raw: string): URL {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(`"${raw}" is not a valid URL.`);
-  }
-
-  if (url.protocol !== "https:") {
-    throw new Error(`Only https URLs can be fetched, got "${url.protocol}//".`);
-  }
-  if (url.username !== "" || url.password !== "") {
-    throw new Error("URLs carrying credentials are not fetched.");
-  }
-  return url;
-}
 
 /** Reduce HTML to readable text. Crude on purpose — the model reads prose, not markup. */
 function htmlToText(html: string): string {
@@ -109,14 +96,30 @@ export class HttpWebFetchClient implements WebFetchClient {
   }
 
   async fetchPage(raw: string, signal?: AbortSignal): Promise<WebPage> {
-    const url = assertFetchableUrl(raw);
     const timeout = AbortSignal.timeout(this.#timeoutMs);
+    const abort = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
 
-    const response = await fetch(url, {
-      headers: { accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1" },
-      redirect: "follow",
-      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
-    });
+    // Redirects are followed by hand so every hop passes the checks the first URL does
+    // (PRD-12 §4.1 D2). `redirect: "follow"` checked only the first URL.
+    let url = assertFetchableUrl(raw);
+    let redirects = 0;
+    let response: Response;
+    for (;;) {
+      // Each hop depends on the previous response; there is nothing to parallelise.
+      // eslint-disable-next-line no-await-in-loop
+      await assertPublicDestination(url);
+      // eslint-disable-next-line no-await-in-loop
+      response = await fetch(url, {
+        headers: { accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1" },
+        redirect: "manual",
+        signal: abort,
+      });
+      if (!isRedirect(response.status)) break;
+      // eslint-disable-next-line no-await-in-loop
+      await response.body?.cancel().catch(() => undefined);
+      url = nextHop(url, response.status, response.headers.get("location"), redirects);
+      redirects += 1;
+    }
 
     if (!response.ok) {
       throw new Error(`Fetching ${url.href} returned ${response.status} ${response.statusText}.`);
@@ -132,9 +135,35 @@ export class HttpWebFetchClient implements WebFetchClient {
     const text = isHtml ? htmlToText(body) : body.trim();
 
     return {
-      url: response.url === "" ? url.href : response.url,
+      url: url.href,
       title: isHtml ? extractTitle(body) : "",
       content: text.slice(0, this.#maxChars),
     };
   }
+}
+
+/**
+ * Refuse a host that is, or resolves to, a non-public address — before any request is sent.
+ *
+ * The connection resolves the name again, so a host that changes its answer in between (DNS
+ * rebinding) is not caught here; https-only bounds that, and ADR 015 records it.
+ */
+async function assertPublicDestination(url: URL): Promise<void> {
+  const host = bareHost(url.hostname);
+  if (isIP(host) !== 0) {
+    if (isNonPublicAddress(host)) {
+      throw new Error(`${host} is not a public internet address, so it is not fetched.`);
+    }
+    return;
+  }
+  let answers: { address: string }[];
+  try {
+    answers = await lookup(host, { all: true, verbatim: true });
+  } catch {
+    throw new Error(`${host} could not be resolved.`);
+  }
+  assertPublicAnswer(
+    host,
+    answers.map((answer) => answer.address),
+  );
 }

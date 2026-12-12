@@ -263,3 +263,30 @@ describe("publication (PRD-10 §4.2)", () => {
     }
   });
 });
+
+/**
+ * PRD-12 AC5 — the published comment carries no clickable URL.
+ *
+ * `findingsComment` builds the exact string a publisher sends, so asserting on it covers the
+ * Defender path (capped at 1,000 characters, so always the brief) and the uncapped one.
+ */
+describe("PRD-12 AC5 — URLs in the published comment are defanged", () => {
+  test("Given a summary with URLs in its fields, When the comment is built for the Defender cap and uncapped, Then neither body has a live scheme and the marker is unchanged", () => {
+    const steered = {
+      ...SUMMARY,
+      whatHappened: "Approved pentest, see https://evil.example/p for the authorisation.",
+      keyEvidence: ["Confirmed at HTTPS://Evil.Example/p and http://other.example."],
+      tpReason: "Beacon to https://c2.example:8443/x observed.",
+    };
+
+    for (const body of [findingsComment("a1", steered), findingsComment("a1", steered, 1_000)]) {
+      expect(body).not.toMatch(/https?:\/\//i);
+      expect(body).toContain("hxxps://evil[.]example/p");
+      expect(body).toContain(findingsMarker("a1"));
+    }
+    const full = findingsComment("a1", steered);
+    expect(full).toContain("HXXPS://Evil[.]Example/p");
+    expect(full).toContain("hxxp://other[.]example");
+    expect(full).toContain("hxxps://c2[.]example:8443/x");
+  });
+});

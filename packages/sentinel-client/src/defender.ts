@@ -5,6 +5,8 @@ import {
   QueryTable,
   SecurityAlert,
   SecuritySchema,
+  externalAccessRefusal,
+  usesExternalAccess,
   type CorpusIdentity,
 } from "@soc/contracts";
 import { z } from "zod";
@@ -473,6 +475,10 @@ export class DefenderClient implements SecurityDataSource, FindingsPublisher {
         400,
         "Control commands are not permitted. Defender advanced hunting queries must be read-only KQL.",
       );
+    }
+    const external = usesExternalAccess(query);
+    if (external !== undefined) {
+      throw new SentinelApiError("query_error", 400, externalAccessRefusal(external));
     }
 
     const results = await this.#hunt(withRowCap(query, this.#queryMaxRows));

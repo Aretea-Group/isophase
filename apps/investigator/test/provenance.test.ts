@@ -112,7 +112,19 @@ describe("promptHash", () => {
       baseUrl: "http://localhost:8787",
     }).profile;
 
-    expect(computePromptHash(sentinel)).toBe("5c385038af3e");
+    // PRD-12 (ADR 015) moved it again from `5c385038af3e`: the untrusted-alert standing order and
+    // the search-results-only `web_fetch` description are prompt changes, so new runs land in a
+    // new condition.
+    expect(computePromptHash(sentinel)).toBe("1c005cb9a081");
+  });
+
+  test("PRD-12 AC7 — Given the web-safety prompt changes, When the Sentinel prompt hash is computed, Then it differs from the pre-PRD-12 value", () => {
+    const sentinel = createSentinelSourceBundle({
+      connector: "mock",
+      baseUrl: "http://localhost:8787",
+    }).profile;
+
+    expect(computePromptHash(sentinel)).not.toBe("5c385038af3e");
   });
 
   test("distinguishes FixtureQL prompt behavior from the Sentinel KQL profile", () => {

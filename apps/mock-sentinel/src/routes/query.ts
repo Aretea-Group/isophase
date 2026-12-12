@@ -1,4 +1,10 @@
-import { apiError, QueryRequest, QueryResponse } from "@soc/contracts";
+import {
+  apiError,
+  externalAccessRefusal,
+  QueryRequest,
+  QueryResponse,
+  usesExternalAccess,
+} from "@soc/contracts";
 import { Hono } from "hono";
 
 import type { Config } from "../config.ts";
@@ -56,6 +62,16 @@ export function queryRoutes(options: QueryRoutesOptions): Hono {
             "commands beginning with '.' modify the workspace and are rejected.",
           { rejected: query.trim().split("\n", 1)[0] },
         ),
+        400,
+      );
+    }
+
+    const external = usesExternalAccess(query);
+    if (external !== undefined) {
+      // Same shape again (PRD-12 §4.1 D10): the emulator would fetch the URL, which is the
+      // exfiltration channel the connectors refuse.
+      return c.json(
+        apiError("query_error", externalAccessRefusal(external), { rejected: external }),
         400,
       );
     }

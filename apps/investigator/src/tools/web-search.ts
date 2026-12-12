@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@earendil-works/pi-ai";
 
 import type { WebSearchClient } from "../clients/brave.ts";
+import { escapeEnvelopeText, type FetchAllowlist } from "./web-envelope.ts";
 
 const Params = Type.Object(
   { query: Type.String({ minLength: 1, description: "What to search the public web for." }) },
@@ -24,27 +25,38 @@ export const WEB_SEARCH = {
   parameters: Params,
 } as const;
 
-export function createWebSearchTool(client: WebSearchClient): AgentTool<typeof Params> {
+export function createWebSearchTool(
+  client: WebSearchClient,
+  allowlist: FetchAllowlist,
+): AgentTool<typeof Params> {
   return {
     ...WEB_SEARCH,
     execute: async (_toolCallId, params, signal) => {
       const results = await client.search(params.query, signal);
+      // Every URL shown to the model becomes fetchable in this investigation, and only those
+      // (PRD-12 §4.1 D1).
+      for (const result of results) allowlist.add(result.url);
+      const query = escapeEnvelopeText(params.query);
       if (results.length === 0) {
         return {
-          content: [{ type: "text", text: `No results for "${params.query}".` }],
+          content: [{ type: "text", text: `No results for "${query}".` }],
           details: { query: params.query, count: 0 },
         };
       }
 
       const rendered = results
-        .map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`)
+        .map(
+          (r, i) =>
+            `${i + 1}. ${escapeEnvelopeText(r.title)}\n   ${escapeEnvelopeText(r.url)}\n   ` +
+            escapeEnvelopeText(r.snippet),
+        )
         .join("\n\n");
 
       return {
         content: [
           {
             type: "text",
-            text: `<web_search_results query="${params.query}">\n${rendered}\n</web_search_results>`,
+            text: `<web_search_results query="${query}">\n${rendered}\n</web_search_results>`,
           },
         ],
         details: { query: params.query, count: results.length },
