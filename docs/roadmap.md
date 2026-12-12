@@ -217,6 +217,16 @@ Potential capabilities:
 * Safe handling of malicious or adversarial web content
 * Maintain a constrained search interface without exposing arbitrary network access
 
+**Structural half delivered by PRD-12** (ADR 015), 2026-12-12:
+* `web_fetch` opens only URLs this investigation's search returned.
+* Every redirect hop is checked for https and a public address.
+* Web envelopes and the turn-0 alert JSON are escaped.
+* Every connector refuses egress-capable KQL.
+* The published comment is defanged.
+
+Still open:
+* the refusal-rate check PRD-12 A1 requires before the baseline is bought
+* a quarantined second model, if adaptive injection is ever observed in practice
 
 ### 5. Assessment Contract — What the Console Cannot Show
 
