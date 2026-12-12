@@ -18,20 +18,30 @@
  * contains the word is a cheap false positive the agent can see and work around.
  */
 
-/** Whitespace and `//` line comments, which KQL allows between a function name and its `(`. */
-const GAP = String.raw`(?:\s|//[^\n]*(?:\n|$))*`;
+/**
+ * Whitespace and `//` line comments, which KQL allows between a function name and its `(`.
+ *
+ * Kusto's lexer treats more characters as whitespace than JavaScript's `\s` does — the Mongolian
+ * vowel separator, zero-width space and joiners, word joiner (`TextFacts.IsWhitespace` in
+ * microsoft/Kusto-Query-Language) — so those are added, or `cluster\u200b(` would pass.
+ */
+const SPACE = String.raw`[\s\u0085\u180E\u200B-\u200D\u2060\uFEFF]`;
+const GAP = String.raw`(?:${SPACE}|//[^\n]*(?:\n|$))*`;
 
 /** Named anywhere as a word: these exist only to read outside data. */
 const EXTERNAL_WORDS = /\b(externaldata|external_table)\b/i;
 
+/** Cross-cluster calls, which connect to whatever cluster URI the query names. */
+const EXTERNAL_CALLS = new RegExp(String.raw`\b(adx|cluster)${GAP}\(`, "i");
+
 /**
- * Cross-cluster calls, which connect to whatever cluster URI the query names — bare (`adx (`) or as
- * a bracket-quoted name (`['adx'](`).
+ * Any bracket-quoted name called as a function: `['cluster'](`, `[@'cluster'](`, `["clu" "ster"](`.
+ *
+ * Kusto accepts any string literal, or several adjacent ones, inside the brackets, so matching the
+ * spelling of `adx` or `cluster` there cannot be complete. Hunting queries have no ordinary reason
+ * to call a function through a quoted name, so the shape itself is refused.
  */
-const EXTERNAL_CALLS = new RegExp(
-  String.raw`(?:\b(adx|cluster)|\[\s*(['"])(adx|cluster)\2\s*\])${GAP}\(`,
-  "i",
-);
+const QUOTED_CALL = new RegExp(String.raw`\[[^\]]*\]${GAP}\(`);
 
 /**
  * `evaluate` and any `hint.x = y` pairs; whatever follows is the plugin, read separately so that
@@ -88,8 +98,9 @@ export function usesExternalAccess(query: string): string | undefined {
   if (word?.[1] !== undefined) return word[1];
 
   const call = EXTERNAL_CALLS.exec(query);
-  const callName = call?.[1] ?? call?.[3];
-  if (callName !== undefined) return `${callName}()`;
+  if (call?.[1] !== undefined) return `${call[1]}()`;
+
+  if (QUOTED_CALL.test(query)) return "a bracket-quoted function call";
 
   for (const match of query.matchAll(EVALUATE)) {
     const rest = query.slice(match.index + match[0].length);
@@ -105,6 +116,8 @@ export function usesExternalAccess(query: string): string | undefined {
 export function externalAccessRefusal(operator: string): string {
   return (
     `${operator} is not permitted: it makes the backend reach an outside endpoint. ` +
-    "Queries must read only the telemetry already in this source."
+    "Queries must read only the telemetry already in this source. The check reads the whole " +
+    "query, string literals and comments included, so if the word only appears inside a string " +
+    "or comment, rephrase that part."
   );
 }

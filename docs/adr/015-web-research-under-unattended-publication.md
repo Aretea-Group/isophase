@@ -109,9 +109,14 @@ configured, and with nothing searched the allowlist is empty. Web research stays
 * **An outbound proxy.** If `HTTPS_PROXY` is set for the investigator, the proxy resolves the name
   itself, and the local address check judges a different resolution than the one used. Deployments
   that need a proxy should enforce the same egress rules there.
-* **Bracket-quoted KQL names.** `['adx'](…)` and `['cluster'](…)` are refused, and `evaluate`
-  refuses anything but a bare allowlisted plugin name. Whether Kusto would resolve a bracket-quoted
-  plugin name at all was not verified; refusing is correct either way.
+* **Bracket-quoted KQL names and invisible whitespace.** Any bracket-quoted name called as a
+  function is refused, whatever string-literal spelling is inside the brackets. `evaluate` refuses
+  anything but a bare allowlisted plugin name. Kusto's extra whitespace characters (zero-width
+  space and joiners, U+180E, word joiner) count as whitespace in the match. Whether Kusto resolves a
+  bracket-quoted name to the built-in at all was not verified; refusing is correct either way.
+* **False positives.** The egress check reads string literals and comments, so a query that only
+  mentions `externaldata` or `evaluate` in a string is refused. The refusal says so, so the agent
+  can rephrase.
 
 ## Consequences
 

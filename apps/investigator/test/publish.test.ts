@@ -293,6 +293,9 @@ describe("PRD-12 AC5 — URLs in the published comment are defanged", () => {
         "see_https://evil.example/p",
         "ref1https://evil.example/p",
         "https:///evil.example/p",
+        "https://https://evil.example/p",
+        "https://a@http://evil.example/q",
+        "https:\\\\evil.example\\r",
       ],
     };
     const dodged = findingsComment("a1", dodges);
@@ -300,6 +303,9 @@ describe("PRD-12 AC5 — URLs in the published comment are defanged", () => {
     expect(dodged).toContain("see_hxxps://evil[.]example/p");
     expect(dodged).toContain("ref1hxxps://evil[.]example/p");
     expect(dodged).toContain("hxxps:///evil[.]example/p");
+    expect(dodged).toContain("hxxps://hxxps://evil[.]example/p");
+    expect(dodged).toContain("hxxps://a@hxxp://evil[.]example/q");
+    expect(dodged).not.toContain("evil.example");
     expect(full).toContain("hxxp://other[.]example");
     expect(full).toContain("hxxps://c2[.]example:8443/x");
   });

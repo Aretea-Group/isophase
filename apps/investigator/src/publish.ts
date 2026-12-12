@@ -149,14 +149,20 @@ function defangSummary(summary: SummaryRecord): SummaryRecord {
 /**
  * `https://evil.example/p` → `hxxps://evil[.]example/p`, in any letter case.
  *
- * No word boundary before the scheme, so `see_https://…` and `ref1https://…` are caught, and any
- * run of slashes after the colon, so `https:///evil.example` is too.
+ * Works on the whole URL token, from the first scheme to the next whitespace, so a scheme nested
+ * inside it (`https://https://evil.example`, `https://a@http://evil.example`) is defanged too, as
+ * are dots anywhere in the token. No word boundary before the scheme, so `see_https://…` is caught,
+ * and any run of slashes or backslashes after the colon, which browsers normalise.
  */
 export function defangUrls(text: string): string {
-  return text.replaceAll(
-    /(h)(tt)(ps?):(\/\/+)([^\s/?#]*)/gi,
-    (_match, h: string, tt: string, scheme: string, slashes: string, host: string) =>
-      `${h}${tt.replaceAll(/t/gi, (t) => (t === "T" ? "X" : "x"))}${scheme}:${slashes}${host.replaceAll(".", "[.]")}`,
+  return text.replaceAll(/h(?:tt)ps?:[/\\]+\S*/gi, (token) =>
+    token
+      .replaceAll(
+        /(h)(tt)(ps?):/gi,
+        (_match, h: string, tt: string, scheme: string) =>
+          `${h}${tt.replaceAll(/t/gi, (t) => (t === "T" ? "X" : "x"))}${scheme}:`,
+      )
+      .replaceAll(".", "[.]"),
   );
 }
 

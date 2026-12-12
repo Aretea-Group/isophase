@@ -25,11 +25,19 @@ describe("usesExternalAccess", () => {
     ["T | evaluate infer_storage_schema(options)", "evaluate infer_storage_schema"],
     ["T | evaluate ai_embeddings(text, 'https://evil')", "evaluate ai_embeddings"],
     ["T | Evaluate R(typeof(*), 'x')", "evaluate R"],
-    ["T | evaluate ['http_request']('https://evil.example')", "evaluate"],
-    ['T | evaluate ["http_request"]("https://evil.example")', "evaluate"],
-    ["T | evaluate\u200bhttp_request('https://evil.example')", "evaluate"],
-    ["['cluster']('https://evil').database('d').T", "cluster()"],
-    ['[ "adx" ] ("https://evil.kusto.windows.net/db").T', "adx()"],
+    ["T | evaluate ['http_request']('https://evil.example')", "a bracket-quoted function call"],
+    ['T | evaluate ["http_request"]("https://evil.example")', "a bracket-quoted function call"],
+    ["T | evaluate\u200bhttp_request('https://evil.example')", "evaluate http_request"],
+    ["T | evaluate ['bag_unpack'] (Props)", "a bracket-quoted function call"],
+    ["T | where Msg has 'evaluate'", "evaluate"],
+    ['cluster\u200b("https://evil").database("d").T', "cluster()"],
+    ['adx\u180e("https://evil.kusto.windows.net/db").T', "adx()"],
+    ["['cluster']('https://evil').database('d').T", "a bracket-quoted function call"],
+    ['[ "adx" ] ("https://evil.kusto.windows.net/db").T', "a bracket-quoted function call"],
+    ["[@'cluster']('https://evil').database('d').T", "a bracket-quoted function call"],
+    ["[h'cluster']('https://evil').database('d').T", "a bracket-quoted function call"],
+    ['["clu" "ster"]("https://evil").database("d").T', "a bracket-quoted function call"],
+    ["[\n'cluster'\n]\n('https://evil').database('d').T", "a bracket-quoted function call"],
   ])("Given %j, When checked, Then it names %s", (query, operator) => {
     expect(usesExternalAccess(query)).toBe(operator);
   });
@@ -41,6 +49,8 @@ describe("usesExternalAccess", () => {
     "DeviceInfo | summarize count() by cluster",
     "T | extend cluster_name = tostring(Properties.cluster)",
     "T | where Url has 'https://example.com'",
+    "T | extend v = tostring(Props['key'])",
+    "['My Table'] | take 5",
   ])("Given local KQL %j, When checked, Then nothing is named", (query) => {
     expect(usesExternalAccess(query)).toBeUndefined();
   });

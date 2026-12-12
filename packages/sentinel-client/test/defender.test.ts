@@ -368,6 +368,9 @@ describe("DefenderClient hunting results", () => {
       expect(error).toMatchObject({ code: "query_error" });
       expect(String((error as Error).message)).toContain("outside endpoint");
     }
+    expect(
+      errors.map((error) => String((error as Error).message).split(" is not permitted")[0]),
+    ).toEqual(["externaldata", "adx()", "evaluate http_request"]);
     expect(seen).toHaveLength(0);
   });
 });
