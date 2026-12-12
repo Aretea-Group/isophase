@@ -21,7 +21,8 @@ first, which removes the premise ADR 005 §3 accepted the residual on.
 
 1. The model cannot choose where `web_fetch` connects: it can open only what `web_search` returned
    in the same investigation.
-2. No fetch reaches a non-public address, and no redirect hop escapes the rules the first URL obeys.
+2. Every hop, the first URL and each redirect, is checked before a request is sent: https, no
+   credentials, public addresses only.
 3. Untrusted text cannot open or close a prompt envelope.
 4. The published comment carries no clickable URL.
 5. An operator can switch all web access off without a new setting.
@@ -48,7 +49,9 @@ first, which removes the premise ADR 005 §3 accepted the residual on.
 
 - **D1 — Fetch allowlist.** Each investigation keeps a set of URLs its `web_search` calls returned.
   `web_fetch` refuses any URL not in it, with an error telling the model to search first. URLs
-  compare after `new URL(...)` normalisation with the fragment removed. *Rationale:* the model can
+  compare after `new URL(...)` normalisation with the fragment removed. The lookup accepts the
+  model's argument both as given and with D4's entities decoded. The URL is shown to the model
+  escaped (`&amp;`), and decoding can only produce a URL that search returned. *Rationale:* the model can
   no longer compose a destination, which closes the exfiltration channel structurally rather than
   probabilistically.
 - **D2 — Hop-by-hop redirects.** Redirects are followed manually, at most 5. Every URL, the first
@@ -58,9 +61,13 @@ first, which removes the premise ADR 005 §3 accepted the residual on.
   allowlist. *Rationale:* `redirect: "follow"` checked only the first URL; a redirect target was a
   second, unchecked destination.
 - **D3 — Non-public ranges.** Rejected: IPv4 `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`,
-  `169.254/16`, `172.16/12`, `192.0.0/24`, `192.168/16`, `198.18/15`, `224/4`, `240/4`; IPv6 `::`,
-  `::1`, `fc00::/7`, `fe80::/10`, `ff00::/8`, and IPv4-mapped forms of the IPv4 list. *Rationale:*
-  loopback, private, link-local (cloud metadata), CGNAT, benchmarking, multicast and reserved space.
+  `169.254/16`, `172.16/12`, `192.0.0/24`, `192.168/16`, `198.18/15`, `224/4`, `240/4`. IPv6:
+  `::/96` (unspecified, loopback-adjacent and IPv4-compatible), `::1`, `64:ff9b::/96` (NAT64),
+  `2002::/16` (6to4), `fc00::/7`, `fe80::/10`, `ff00::/8`, and IPv4-mapped forms of the IPv4 list.
+  Brackets are stripped from an IPv6 host before classification, so `[::1]` is classified rather
+  than sent to DNS. A DNS answer is rejected if *any* address in it is non-public. *Rationale:*
+  loopback, private, link-local (cloud metadata), CGNAT, benchmarking, multicast, reserved space and
+  the IPv6 forms that embed an IPv4 address.
 - **D4 — Envelope escaping.** Every untrusted string placed inside a prompt envelope — page content,
   page title, page URL, search result title, URL and snippet, and the search query — has `&`, `<`,
   `>` and `"` escaped as XML entities. *Rationale:* full escaping makes forging any tag impossible,
@@ -70,7 +77,8 @@ first, which removes the premise ADR 005 §3 accepted the residual on.
   instructions. *Rationale:* web pages are not the only injection surface; one sentence is the
   proportionate step.
 - **D6 — Defanged comment.** `renderFindings` and `renderBrief` defang URLs in every summary-derived
-  field: `http`/`https` become `hxxp`/`hxxps` and dots in the host become `[.]`. Defang before
+  field. The match is case-insensitive: `http`/`https` become `hxxp`/`hxxps`, and dots in the host
+  become `[.]`. Bare domains without a scheme are not rewritten (§10). Defang before
   clipping. The `[soc-agent:<id>]` marker and the fixed lines are untouched. The run artifact keeps
   the summary as submitted. *Rationale:* a poisoned comment is sticky (the marker stops a re-run
   superseding it); it should not also hand an analyst a live link.
@@ -87,8 +95,13 @@ first, which removes the premise ADR 005 §3 accepted the residual on.
 ### 4.2 Assumptions (load-bearing)
 
 - A1 — The agent finds what it needs through search results often enough that losing direct URL
-  fetches does not degrade investigations. Checked by `webSearchUsed` and outcomes once the
-  baseline (roadmap order step 2) runs on this prompt.
+  fetches does not degrade investigations. This is the riskiest bet. `webSearchUsed` and
+  `toolCalls` cannot see a refusal, so it is checked from traces instead. Before the baseline is
+  bought (roadmap order step 2), run the 14 lab scenarios once on this branch with
+  `INVESTIGATOR_TRACE=true` and count `web_fetch` results carrying the allowlist refusal. If more
+  than one investigation in five hits a refusal, the fallback is to also allow links found inside a
+  page fetched from the allowlist. That change moves `promptHash` again, so it must land before the
+  baseline. The check needs the lab and a model key, which this machine lacks (§10).
 - A2 — Brave result URLs are stable between the search and the fetch in the same run, so exact
   matching after normalisation does not reject legitimate fetches.
 
@@ -101,7 +114,14 @@ first, which removes the premise ADR 005 §3 accepted the residual on.
   `redirect: "manual"`, and on a 3xx resolve `Location` against the current URL and repeat. The
   existing timeout, byte cap and character cap are unchanged. `assertFetchableUrl` keeps its
   syntactic checks; the address check is a separate async step. The range table is built on
-  `node:net` `BlockList`.
+  `node:net` `BlockList`. The decisions are pure functions, unit-tested in the default suite with no
+  test seam:
+  * classify an address
+  * judge a resolved address list, so a mixed public/private answer is rejected
+  * compute the next hop from a status and a `Location`, covering a relative `Location`, a missing
+    `Location` and the hop cap
+
+  The live tests then prove the loop wires them to the network.
 - **Escaping.** One helper, used by `web-fetch.ts` and `web-search.ts`.
 - **Tool description.** `WEB_FETCH.description` says only URLs returned by `web_search` in this
   investigation can be opened. Together with D5, this moves `promptHash` (Goal 6). The pinned hash in
@@ -137,13 +157,21 @@ pre-existing `release-workflow.test.ts` failure (§10).
 - [ ] **AC1** — Given an investigation whose `web_search` returned `https://a.example/x`, When the
       agent calls `web_fetch` on `https://a.example/x#frag`, Then the page is fetched; and When it
       calls `web_fetch` on any URL not returned by a search in that same investigation, Then the
-      tool errors telling it to search first and no request is made. _(test: unit, stubs the search and fetch clients — the boundary is between two tools)_
-- [ ] **AC2** — Given a URL whose host resolves to a non-public address (`169.254.169.254.nip.io`,
-      `127.0.0.1.nip.io`) or is a non-public IP literal, When it is fetched, Then the fetch is
-      refused naming the address and no connection is made. _(test: live, real DNS; gated by WEB_FETCH_LIVE_TEST=true — the range table also has a unit test)_
-- [ ] **AC3** — Given a public https URL that redirects to an `http://` target, When it is fetched,
-      Then the hop is refused; and Given one that redirects to a public https target, Then the
-      final page is returned with its final URL. _(test: live, httpbin.org; gated by WEB_FETCH_LIVE_TEST=true)_
+      tool errors telling it to search first and no request is made. And Given a search result URL
+      containing `&`, When the test takes the URL out of the rendered `web_search` text exactly as
+      the model sees it and passes it to `web_fetch`, Then the fetch is allowed. _(test: unit, stubs the search and fetch clients — the boundary is between two tools)_
+- [ ] **AC2** — Given a host that is, or resolves to, a non-public address — including `[::1]`,
+      `::7f00:1`, `64:ff9b::a9fe:a9fe`, `2002:a9fe:a9fe::1`, IPv4-mapped forms, and a DNS answer
+      mixing public and private addresses — When it is checked, Then it is refused naming the
+      address. _(test: unit on the classification and answer-judging functions, in the default suite)_
+- [ ] **AC3** — Given a redirect response, When the next hop is computed, Then a relative `Location`
+      resolves against the current URL, a missing `Location` is an error, an `http://` target is
+      refused, and a sixth redirect is refused. _(test: unit on the next-hop function, in the default suite)_
+- [ ] **AC8** — Given the real network, When `HttpWebFetchClient` fetches `169.254.169.254.nip.io`
+      or `127.0.0.1.nip.io`, Then it is refused before any connection. When it fetches an httpbin
+      redirect to `http://`, Then the hop is refused. When it fetches six chained redirects, Then
+      the cap refuses it. When it fetches a redirect to a public https page, Then that page is
+      returned with its final URL. _(test: live, real DNS and httpbin.org; gated by WEB_FETCH_LIVE_TEST=true)_
 - [ ] **AC4** — Given page content, a title or a search snippet containing `</web_content>` or
       `<analyst_context>`, When it is returned to the model, Then the text appears escaped and the
       tool result contains exactly one opening and one closing envelope tag. _(test: unit)_
@@ -162,8 +190,16 @@ pre-existing `release-workflow.test.ts` failure (§10).
 
 - AC5 cannot be proven against a live Defender incident here: no tenant credentials on this
   machine. The unit test covers the exact body `publishFindings` sends.
-- The private-address redirect hop cannot be proven live: public redirectors refuse non-public
-  targets (§4.4). The same validator runs on every hop, and AC3 proves hops are validated.
+- A private-address redirect hop cannot be proven live: public redirectors refuse non-public
+  targets (§4.4). AC2 and AC3 prove the decisions in the default suite, and AC8 proves the loop
+  applies them on the real network.
+- DNS rebinding between the check and the connection remains (§3). It is bounded in practice by
+  https-only: a rebound host must still present a valid certificate for the name. ADR 015 records
+  this as load-bearing.
+- A1's refusal-rate check needs the lab (Kusto emulator) and a model key, which this machine
+  lacks. It must run before the roadmap baseline is bought.
+- Bare domains in the comment (`evil.example` without a scheme) are not defanged. Whether the
+  Defender portal linkifies comment text at all is unverified.
 - `scripts/release-workflow.test.ts` fails before this change under Bun 1.3.13 (`on:` parsing).
   It is outside this PRD.
 
