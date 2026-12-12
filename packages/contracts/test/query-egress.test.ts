@@ -29,7 +29,13 @@ describe("usesExternalAccess", () => {
     ['T | evaluate ["http_request"]("https://evil.example")', "a bracket-quoted function call"],
     ["T | evaluate\u200bhttp_request('https://evil.example')", "evaluate http_request"],
     ["T | evaluate ['bag_unpack'] (Props)", "a bracket-quoted function call"],
-    ["T | where Msg has 'evaluate'", "evaluate"],
+    ["T | where Msg has 'evaluate'", "evaluate (followed by"],
+    ["cluster //x\r('https://evil').database('d').T", "cluster()"],
+    ["adx //x\u2029('https://evil.kusto.windows.net/db').T", "adx()"],
+    ["T | evaluate //x\rhttp_request('https://evil') | extend\nbasket=1", "evaluate http_request"],
+    ["[//]\n'cluster']('https://evil').database('d').T", "a bracket-quoted function call"],
+    ["['cluster' //]\n]('https://evil').database('d').T", "a bracket-quoted function call"],
+    ["['clu\\x73ter']('https://evil').database('d').T", "a bracket-quoted function call"],
     ['cluster\u200b("https://evil").database("d").T', "cluster()"],
     ['adx\u180e("https://evil.kusto.windows.net/db").T', "adx()"],
     ["['cluster']('https://evil').database('d').T", "a bracket-quoted function call"],
@@ -39,7 +45,7 @@ describe("usesExternalAccess", () => {
     ['["clu" "ster"]("https://evil").database("d").T', "a bracket-quoted function call"],
     ["[\n'cluster'\n]\n('https://evil').database('d').T", "a bracket-quoted function call"],
   ])("Given %j, When checked, Then it names %s", (query, operator) => {
-    expect(usesExternalAccess(query)).toBe(operator);
+    expect(usesExternalAccess(query)).toStartWith(operator);
   });
 
   test.each([
@@ -51,6 +57,9 @@ describe("usesExternalAccess", () => {
     "T | where Url has 'https://example.com'",
     "T | extend v = tostring(Props['key'])",
     "['My Table'] | take 5",
+    "T | where Props['k'] in ('a', 'b')",
+    "T | where Arr[0] == 1 and (x > 2)",
+    "T | summarize max(['My Col'])",
   ])("Given local KQL %j, When checked, Then nothing is named", (query) => {
     expect(usesExternalAccess(query)).toBeUndefined();
   });

@@ -21,12 +21,14 @@
 /**
  * Whitespace and `//` line comments, which KQL allows between a function name and its `(`.
  *
- * Kusto's lexer treats more characters as whitespace than JavaScript's `\s` does — the Mongolian
- * vowel separator, zero-width space and joiners, word joiner (`TextFacts.IsWhitespace` in
- * microsoft/Kusto-Query-Language) — so those are added, or `cluster\u200b(` would pass.
+ * Kusto's lexer adds U+180E and U+200B to what JavaScript's `\s` matches (`TextFacts.IsWhitespace`
+ * in microsoft/Kusto-Query-Language), or `cluster\u200b(` would pass. The joiners, word joiner and
+ * U+0085 are not Kusto whitespace; they are included anyway, because a wider gap can only refuse
+ * more. A comment runs to any Kusto line break — `\n`, `\r`, U+2028 or U+2029
+ * (`TextFacts.IsLineBreakStart`) — and `SPACE` then consumes the break itself.
  */
 const SPACE = String.raw`[\s\u0085\u180E\u200B-\u200D\u2060\uFEFF]`;
-const GAP = String.raw`(?:${SPACE}|//[^\n]*(?:\n|$))*`;
+const GAP = String.raw`(?:${SPACE}|//[^\n\r\u2028\u2029]*)*`;
 
 /** Named anywhere as a word: these exist only to read outside data. */
 const EXTERNAL_WORDS = /\b(externaldata|external_table)\b/i;
@@ -37,11 +39,13 @@ const EXTERNAL_CALLS = new RegExp(String.raw`\b(adx|cluster)${GAP}\(`, "i");
 /**
  * Any bracket-quoted name called as a function: `['cluster'](`, `[@'cluster'](`, `["clu" "ster"](`.
  *
- * Kusto accepts any string literal, or several adjacent ones, inside the brackets, so matching the
- * spelling of `adx` or `cluster` there cannot be complete. Hunting queries have no ordinary reason
- * to call a function through a quoted name, so the shape itself is refused.
+ * Kusto accepts any string literal, or several adjacent ones, and comments inside the brackets, and
+ * Kusto.Language resolves `['cluster'](…)` to the built-in. Matching what sits inside the brackets
+ * cannot be complete, so the rule is only the closing `]` followed by `(`. Structural KQL rarely
+ * has that shape; the known false positives are string literals and comments that contain `](`,
+ * such as some regexes or a PowerShell `[char](0x41)`, and the refusal quotes the text it matched.
  */
-const QUOTED_CALL = new RegExp(String.raw`\[[^\]]*\]${GAP}\(`);
+const QUOTED_CALL = new RegExp(String.raw`\]${GAP}\(`);
 
 /**
  * `evaluate` and any `hint.x = y` pairs; whatever follows is the plugin, read separately so that
@@ -100,16 +104,30 @@ export function usesExternalAccess(query: string): string | undefined {
   const call = EXTERNAL_CALLS.exec(query);
   if (call?.[1] !== undefined) return `${call[1]}()`;
 
-  if (QUOTED_CALL.test(query)) return "a bracket-quoted function call";
+  const quoted = QUOTED_CALL.exec(query);
+  if (quoted !== null) {
+    return `a bracket-quoted function call (near "${excerpt(query, quoted.index, quoted[0].length)}")`;
+  }
 
   for (const match of query.matchAll(EVALUATE)) {
     const rest = query.slice(match.index + match[0].length);
     const plugin = PLUGIN_NAME.exec(rest)?.[1];
     // Fails closed: no readable bare name is as much a refusal as a name off the list.
-    if (plugin === undefined) return "evaluate";
+    if (plugin === undefined) {
+      return `evaluate (followed by "${excerpt(query, match.index, match[0].length + 12)}")`;
+    }
     if (!LOCAL_EVALUATE_PLUGINS.has(plugin.toLowerCase())) return `evaluate ${plugin}`;
   }
   return undefined;
+}
+
+/** A short, single-line quote of the matched text, so the refusal shows what triggered it. */
+function excerpt(query: string, index: number, length: number): string {
+  const start = Math.max(0, index - 16);
+  return query
+    .slice(start, index + length)
+    .replaceAll(/[\r\n\u2028\u2029]+/g, " ")
+    .trim();
 }
 
 /** The refusal every connector returns, worded once. */
@@ -117,7 +135,7 @@ export function externalAccessRefusal(operator: string): string {
   return (
     `${operator} is not permitted: it makes the backend reach an outside endpoint. ` +
     "Queries must read only the telemetry already in this source. The check reads the whole " +
-    "query, string literals and comments included, so if the word only appears inside a string " +
-    "or comment, rephrase that part."
+    "query, string literals and comments included, so if the quoted text only appears inside a " +
+    "string or comment, rephrase that part."
   );
 }
