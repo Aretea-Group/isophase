@@ -227,6 +227,10 @@ Potential capabilities:
 Still open:
 * the refusal-rate check PRD-12 A1 requires before the baseline is bought
 * a quarantined second model, if adaptive injection is ever observed in practice
+* replace PRD-12's text-matching KQL egress check with Microsoft's KQL parser
+  (`@kusto/language-service-next`, the JavaScript build of Kusto.Language), resolving function
+  symbols instead of spellings. Three review rounds each found a new spelling the text match
+  missed, and the parser also removes the false positives on string literals (ADR 015 residuals)
 
 ### 5. Assessment Contract — What the Console Cannot Show
 

@@ -109,14 +109,22 @@ configured, and with nothing searched the allowlist is empty. Web research stays
 * **An outbound proxy.** If `HTTPS_PROXY` is set for the investigator, the proxy resolves the name
   itself, and the local address check judges a different resolution than the one used. Deployments
   that need a proxy should enforce the same egress rules there.
-* **Bracket-quoted KQL names and invisible whitespace.** Any bracket-quoted name called as a
-  function is refused, whatever string-literal spelling is inside the brackets. `evaluate` refuses
-  anything but a bare allowlisted plugin name. Kusto's extra whitespace characters (zero-width
-  space and joiners, U+180E, word joiner) count as whitespace in the match. Whether Kusto resolves a
-  bracket-quoted name to the built-in at all was not verified; refusing is correct either way.
-* **False positives.** The egress check reads string literals and comments, so a query that only
-  mentions `externaldata` or `evaluate` in a string is refused. The refusal says so, so the agent
-  can rephrase.
+* **Text matching, not parsing.** The egress check matches query text, and three review rounds
+  each found a stranger spelling Kusto accepts. Covered now:
+  * Kusto's two extra whitespace characters, U+180E and U+200B (`TextFacts.IsWhitespace`). The
+    match also treats the joiners, the word joiner and U+0085 as whitespace, which can only refuse
+    more.
+  * Comments ended by any Kusto line break.
+  * Any `]` followed by `(`, because Microsoft's Kusto.Language parser resolves `['cluster'](…)`
+    and `evaluate ['http_request'](…)` to the built-in functions. That was checked with the parser,
+    not an engine.
+  * `evaluate` refuses anything but a bare allowlisted plugin name.
+
+  Replacing the matching with Microsoft's KQL parser would close this class. It is on roadmap §4.
+* **False positives.** The check reads string literals and comments. Refused with no egress
+  intent: a string or comment that mentions `externaldata` or `evaluate`, and any string or comment
+  containing `](`, such as some regexes, a PowerShell `[char](0x41)` or a Markdown link. The refusal
+  quotes the matched text, so the agent can rephrase.
 
 ## Consequences
 
