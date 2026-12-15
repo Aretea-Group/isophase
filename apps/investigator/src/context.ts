@@ -93,6 +93,9 @@ export function sanitiseAnalystContext(text: string | undefined): string | undef
     .replaceAll(/<\/?analyst_context>/gi, "")
     .replaceAll(/<\/?alert>/gi, "")
     .replaceAll(/<\/?available_tables>/gi, "")
+    // PRD-13 D11: the coverage block is harness speech too, so a premise must not be able to forge
+    // one. Stripped from Phase 1 on, before coverage renders it.
+    .replaceAll(/<\/?table_coverage[^>]*>/gi, "")
     .trim();
   if (stripped === "") return undefined;
   return stripped.length <= ANALYST_CONTEXT_MAX_CHARS

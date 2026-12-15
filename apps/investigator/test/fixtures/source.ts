@@ -3,6 +3,7 @@ import { z } from "zod";
 import { QueryResponse, SecurityAlert, SecuritySchema } from "@soc/contracts";
 import type { SecurityDataSource } from "@soc/sentinel-client";
 
+import { parseSkill, renderSkill } from "../../src/skills.ts";
 import type {
   SecuritySourceBundle,
   SecuritySourceProfile,
@@ -12,6 +13,15 @@ import type {
 export const TEST_QUERY_GUIDANCE =
   "FixtureQL uses MATCH <table> WHERE <column> = <literal> RETURN <columns>. " +
   "Use only listed tables and columns; pipes and Kusto operators are invalid.";
+
+/** A non-KQL source's own skill, through the same parser and renderer the bundled ones use. */
+export const TEST_SKILL = renderSkill(
+  parseSkill(
+    "fixtureql-query",
+    `---\nname: fixtureql-query\ndescription: "FixtureQL syntax."\n---\n\n${TEST_QUERY_GUIDANCE}\n`,
+    [],
+  ),
+);
 
 export const TEST_SOURCE_PROFILE: SecuritySourceProfile = Object.freeze({
   kind: "contract-fixture",
@@ -25,8 +35,8 @@ export const TEST_SOURCE_PROFILE: SecuritySourceProfile = Object.freeze({
     alertIntroduction: "Investigate the following Fixture SIEM alert.",
     tablesIntroduction: "These are the FixtureQL tables available for this investigation.",
   }),
-  queryGuidance: TEST_QUERY_GUIDANCE,
-  guidanceActivationTools: Object.freeze(["get_security_schema", "query_security_data"] as const),
+  skills: Object.freeze([TEST_SKILL]),
+  skillActivationTools: Object.freeze(["get_security_schema", "query_security_data"] as const),
 });
 
 export function testSourceBundle(client: SecurityDataSource): SecuritySourceBundle {

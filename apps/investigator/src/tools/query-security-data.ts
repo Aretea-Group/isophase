@@ -2,18 +2,14 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@earendil-works/pi-ai";
 import type { QueryResponse } from "@soc/contracts";
 
-import { resolveToolSource, type SecurityToolSources } from "./source-routing.ts";
+import { columnRepair } from "./repairs.ts";
+import { resolveToolSource, sourceParameter, type SecurityToolSources } from "./source-routing.ts";
 
-export function querySecurityDataParameters(description: string) {
+export function querySecurityDataParameters(description: string, sourceIds: readonly string[]) {
   return Type.Object(
     {
       query: Type.String({ minLength: 1, description }),
-      source: Type.Optional(
-        Type.String({
-          minLength: 1,
-          description: "Active security source id. Omit to use the primary alert source.",
-        }),
-      ),
+      source: sourceParameter(sourceIds),
     },
     { additionalProperties: false },
   );
@@ -83,8 +79,11 @@ export function fitResultToBudget(result: QueryResponse, maxChars: number): Fitt
  * emphasise would be an investigation playbook smuggled in through formatting.
  *
  * Failures are thrown rather than returned as content, which is how pi-agent-core wants tool errors
- * reported. The connector's actionable native diagnostic propagates untouched so the model can
- * repair its own query.
+ * reported. The connector's actionable native diagnostic propagates unedited so the model can repair
+ * its own query. One thing may follow it (PRD-13 D20, ADR 016 §6, `AGENTS.md` §10): when the engine
+ * could not resolve a column, the leading table's real columns from the schema the source itself
+ * reported, closest to the unresolved name first. The diagnostic is never rewritten, and the query
+ * is never repaired here — the model does that, now with the facts in front of it.
  */
 /** Stable name and label; selected profile supplies description and `{ query }` help text. */
 export const QUERY_SECURITY_DATA = {
@@ -98,14 +97,22 @@ export function createQuerySecurityDataTool(
   parameterDescription: string,
   maxChars: number = DEFAULT_RESULT_MAX_CHARS,
 ): AgentTool<ReturnType<typeof querySecurityDataParameters>> {
-  const parameters = querySecurityDataParameters(parameterDescription);
+  const parameters = querySecurityDataParameters(parameterDescription, [...sources.sources.keys()]);
   return {
     ...QUERY_SECURITY_DATA,
     description,
     parameters,
     execute: async (_toolCallId, params) => {
       const { id, source } = resolveToolSource(sources, params.source, QUERY_SECURITY_DATA.name);
-      const result = await source.client.query(params.query);
+      let result: QueryResponse;
+      try {
+        result = await source.client.query(params.query);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const repaired = columnRepair(message, params.query, source.tables);
+        if (repaired === undefined) throw error;
+        throw new Error(repaired, { cause: error });
+      }
       const fitted = fitResultToBudget(result, maxChars);
 
       return {

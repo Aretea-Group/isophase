@@ -707,6 +707,19 @@ Defender tenant, with the live criteria proven on their output.
 - turn-0 table-block tokens, against a baseline of 4,751 for both sources;
 - failed and zero-row queries against `empty` or `inaccessible` tables, per investigation.
 
+**Recorded at Phase 1 exit (2026-12-15).**
+- **Prompt hash** (`computePromptHash()`, keyed by the real source ids, as an artifact records it):
+  Sentinel alone `5dfa16de57e6`, Defender alone `ce5d4ed35655`, Sentinel with Defender
+  `6d3eeb3a9deb`. `INSTRUCTIONS_LABEL` is `soc-triage-v12-query-skills`. The profile-only form the
+  tests pin moved from `1c005cb9a081` to `6c1ad4c4a457`. AC10's Phase 2 check compares against
+  these.
+- **AC22 replay**, over the 14 traces on the maintainer's machine under `.data/` (11 Defender, 3
+  lab; not the 64-trace pilot): 9 unknown-column cases with a later successful query on the same
+  table and a schema captured in the same run. The engine message was preserved and every column
+  appended in all 9. A meant column could be paired in 2 of 9 (22%), at ranks 6 and 14; in the other
+  7 the model's next query dropped the column rather than replacing it. To be re-run on the pilot
+  traces when they are under `.data/`.
+
 ## 7. Observability
 
 - **Trace.** With `INVESTIGATOR_TRACE=true`, the trace records each coverage call's duration,
@@ -716,28 +729,31 @@ Defender tenant, with the live criteria proven on their output.
 
 ## 8. Legacy removal checklist
 
-- [ ] `apps/investigator/src/query-instructions.ts` and `test/query-instructions.test.ts` deleted
-- [ ] `SecuritySourceProfile.queryGuidance` removed; no reader left
-- [ ] `pendingGuidance`/`injectedGuidance` gone from `harness.ts`
+- [x] `apps/investigator/src/query-instructions.ts` and `test/query-instructions.test.ts` deleted
+- [x] `SecuritySourceProfile.queryGuidance` removed; no reader left
+- [x] `pendingGuidance`/`injectedGuidance` gone from `harness.ts`
 - [ ] Azure metadata cache has a lifetime; no other never-expiring schema cache remains (AC13)
 
 ## 9. Acceptance criteria
 
-- [ ] **AC1** — Given an investigation over the fixture source with a scripted model, When the
+- [x] **AC1** — Given an investigation over the fixture source with a scripted model, When the
       model first calls `get_security_schema`, Then the next provider request carries the sections
       `skill:kql-investigation` and `skill:sentinel-query` once each and no later request repeats
       them; and Given a run that uses only web tools, Then no `skill:` section is ever sent.
       _(test: integration, real Pi `Agent`, mocks the model stream)_
-- [ ] **AC2** — Given `bun run build` output copied outside the repository, When it investigates one
+      _(evidence: apps/investigator/test/harness.test.ts:86, :139, :354 · bun test apps/investigator/test/harness.test.ts · 2026-12-15)_
+- [x] **AC2** — Given `bun run build` output copied outside the repository, When it investigates one
       Mock Sentinel alert with a real model, Then the run artifact's `promptHash` equals the
       source tree's `computePromptHash()`. The provider payload, captured through pi-ai's
       `onPayload`, carries each skill's rendered section text exactly once.
       _(test: e2e, opt-in live model)_
-- [ ] **AC3** — Given any one-byte change to a skill file, a changed placeholder value or a changed
+      _(evidence: apps/investigator/test/integration/skills-e2e.test.ts:68, :120 · bun test apps/investigator/test/integration/skills-e2e.test.ts, lab up, openai/gpt-5.6-luna · 2026-12-15)_
+- [x] **AC3** — Given any one-byte change to a skill file, a changed placeholder value or a changed
       trigger tool, When the prompt hash is computed, Then it changes; and Given a malformed
       frontmatter or an unfilled `{{placeholder}}`, When the investigator module loads, Then the
       process stops with an error naming the skill. _(test: unit)_
-- [ ] **AC4** — Given every scored scenario in `fixtures/scenarios/`, When the skill texts are
+      _(evidence: apps/investigator/test/skills.test.ts:68–151 · bun test apps/investigator/test/skills.test.ts · 2026-12-15)_
+- [x] **AC4** — Given every scored scenario in `fixtures/scenarios/`, When the skill texts are
       scanned, Then:
       - none contains a `keyEntities` value or a table named in any
         `discriminatingEvidence[].kql`;
@@ -745,6 +761,7 @@ Defender tenant, with the live criteria proven on their output.
         identifier literals are replaced by placeholders.
 
       _(test: unit)_
+      _(evidence: scripts/skill-leak.test.ts:84–136 · bun test scripts/skill-leak.test.ts · 2026-12-15)_
 - [ ] **AC5** — Given the Kusto Emulator loaded with lab data plus one empty table created by the
       test, When Mock Sentinel's coverage is requested with no threshold, Then the empty table is
       `empty`, every lab table is `available`, and `_CorpusManifest` appears nowhere. And Given a
@@ -786,8 +803,9 @@ Defender tenant, with the live criteria proven on their output.
       - a flag-on draw with outcome `failed` is counted but left out of its cell's scores.
 
       _(test: unit)_
-- [ ] **AC11** — Given an unknown table name, When `get_security_schema` is called, Then the error
+- [x] **AC11** — Given an unknown table name, When `get_security_schema` is called, Then the error
       lists at most five names, closest first, and never the full inventory. _(test: unit)_
+      _(evidence: apps/investigator/test/repairs.test.ts:63–77 · bun test apps/investigator/test/repairs.test.ts · 2026-12-15)_
 - [ ] **AC12** — Given the live Azure workspace with `INVESTIGATOR_SCHEMA_PRUNE_AFTER=P30D`, When
       one alert is investigated, Then a table whose newest row is older than 30 days is counted on
       the "no rows newer than P30D" line, though the default run lists it. And Given an alert older
@@ -803,7 +821,7 @@ Defender tenant, with the live criteria proven on their output.
         reporting 0 makes it `empty`.
 
       _(test: unit)_
-- [ ] **AC14** — Given the Kusto Emulator, When each engine claim the skills or D8 rely on is
+- [x] **AC14** — Given the Kusto Emulator, When each engine claim the skills or D8 rely on is
       executed, Then it holds:
       - `first` used as an alias is rejected while `FirstSeen` is accepted;
       - `order by count()` is rejected while a named aggregate is accepted;
@@ -813,6 +831,7 @@ Defender tenant, with the live criteria proven on their output.
         rows.
 
       _(test: integration, Kusto Emulator)_
+      _(evidence: packages/sentinel-client/test/integration/engine-claims.test.ts:33–69 · bun test packages/sentinel-client/test/integration/engine-claims.test.ts, Kusto Emulator via Mock Sentinel · 2026-12-15)_
 - [ ] **AC15** — Given a real Pi `Agent`, a scripted model, and a fixture source whose `getCoverage`
       returns scripted states, When an investigation starts with the flag on, Then:
       - turn 0 matches exact expected bytes for each case: both coverage lines; each line alone;
@@ -865,7 +884,7 @@ Defender tenant, with the live criteria proven on their output.
       - no table Phase 0b proved to hold data was missing from any flag-on turn 0.
 
       _(test: live, Azure workspace and Defender tenant)_
-- [ ] **AC20** — Given the Kusto Emulator and a query naming a column the table lacks, When
+- [x] **AC20** — Given the Kusto Emulator and a query naming a column the table lacks, When
       `query_security_data` runs it, Then:
       - the thrown message begins with the engine's message unchanged;
       - it ends with the leading table's real columns, the closest name first;
@@ -875,12 +894,14 @@ Defender tenant, with the live criteria proven on their output.
 
       Captured Azure and Defender error payloads produce the same shape.
       _(test: integration, Kusto Emulator; unit over captured payloads)_
-- [ ] **AC21** — Given two active sources, When the model passes a table name as `source`, Then Pi
+      _(evidence: apps/investigator/test/integration/column-repair.test.ts:52–67 and apps/investigator/test/repairs.test.ts:97–171 · bun test apps/investigator/test/integration/column-repair.test.ts apps/investigator/test/repairs.test.ts · 2026-12-15)_
+- [x] **AC21** — Given two active sources, When the model passes a table name as `source`, Then Pi
       rejects the call with Pi 1.1's validation error (asserted verbatim), the parameter description
       lists the allowed ids, and the next turn can correct it. And Given one active source, Then
       the enum holds that id alone.
       _(test: integration, real Pi `Agent`, mocks the model stream)_
-- [ ] **AC22** — Given each recorded unknown-column case whose trace has a later successful query
+      _(evidence: apps/investigator/test/harness.test.ts:396, :475 · bun test apps/investigator/test/harness.test.ts · 2026-12-15)_
+- [x] **AC22** — Given each recorded unknown-column case whose trace has a later successful query
       on the same table, with that table's schema captured from the same source (all under
       `.data/`), When D20's repair runs offline, Then:
       - the engine message is preserved byte for byte;
@@ -891,6 +912,7 @@ Defender tenant, with the live criteria proven on their output.
 
       The rank distribution and the share of cases with a pairing are recorded in §6.
       _(test: unit, over captured local data; skipped when absent)_
+      _(evidence: scripts/query-outcomes.test.ts:364–398, 9 local cases under .data/ · bun test scripts/query-outcomes.test.ts · 2026-12-15)_
 - [ ] **AC23** — Given a scripted source with 30-day retention and an alert 40 days old, When an
       investigation starts with coverage on, Then turn 0 carries D21's notice and the result
       records `retentionNotice: true`. And Given an alert 10 days old, Then there is no notice.

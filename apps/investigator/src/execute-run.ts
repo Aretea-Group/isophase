@@ -188,6 +188,9 @@ export async function executeRun(
         resultMaxChars: config.resultMaxChars,
         ...(config.alertWindow === undefined ? {} : { alertWindow: config.alertWindow }),
         ...(config.queryMaxRows === undefined ? {} : { queryMaxRows: config.queryMaxRows }),
+        // PRD-13 Phase 1 records the axis before Phase 2 can turn it on, so the flag-off condition
+        // key does not move when coverage lands (D16, AC10).
+        schemaCoverage: false,
         source: {
           kind: primary.profile.kind,
           connector: primary.profile.connector,

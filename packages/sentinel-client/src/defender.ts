@@ -39,6 +39,12 @@ const GRAPH = "https://graph.microsoft.com/v1.0";
 const GRAPH_SCOPE = "https://graph.microsoft.com/.default";
 const DEFAULT_TIMEOUT_MS = 30_000;
 export const DEFAULT_DEFENDER_QUERY_MAX_ROWS = 500;
+
+/**
+ * Advanced hunting keeps 30 days of data, a hard boundary rather than a default (PRD-8's live
+ * probe). PRD-13 D21's retention notice reads it; it is hashed with the coverage wording (D6).
+ */
+export const DEFENDER_RETENTION_DAYS = 30;
 const DEFAULT_ALERT_WINDOW = "P7D";
 const TOKEN_EXPIRY_SKEW_MS = 60_000;
 const ERROR_BODY_MAX_BYTES = 32 * 1024;

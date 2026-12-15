@@ -13,7 +13,7 @@ import {
 } from "../src/provenance.ts";
 import { createSentinelSourceBundle } from "../src/source-profile.ts";
 import { INVESTIGATION_TOOL_NAMES, toolDescriptors } from "../src/tools/index.ts";
-import { TEST_SOURCE_PROFILE } from "./fixtures/source.ts";
+import { TEST_SKILL, TEST_SOURCE_PROFILE } from "./fixtures/source.ts";
 
 const PROVENANCE = provenanceForProfile(TEST_SOURCE_PROFILE);
 
@@ -60,12 +60,15 @@ describe("promptHash", () => {
   test("moves with active profile prompt content and not operational identity", () => {
     const base = computePromptHash(TEST_SOURCE_PROFILE);
     expect(
-      computePromptHash({ ...TEST_SOURCE_PROFILE, queryGuidance: "Changed query guidance." }),
+      computePromptHash({
+        ...TEST_SOURCE_PROFILE,
+        skills: [{ ...TEST_SKILL, section: `${TEST_SKILL.section} ` }],
+      }),
     ).not.toBe(base);
     expect(
       computePromptHash({
         ...TEST_SOURCE_PROFILE,
-        guidanceActivationTools: ["query_security_data"],
+        skillActivationTools: ["query_security_data"],
       }),
     ).not.toBe(base);
     expect(
@@ -114,8 +117,9 @@ describe("promptHash", () => {
 
     // PRD-12 (ADR 015) moved it again from `5c385038af3e`: the untrusted-alert standing order and
     // the search-results-only `web_fetch` description are prompt changes, so new runs land in a
-    // new condition.
-    expect(computePromptHash(sentinel)).toBe("1c005cb9a081");
+    // new condition. PRD-13 Phase 1 moved it from `1c005cb9a081` — skills as sections, the tool
+    // repairs, the `source` enum and the coverage wording, in the one move D16 allows.
+    expect(computePromptHash(sentinel)).toBe("6c1ad4c4a457");
   });
 
   test("PRD-12 AC7 — Given the web-safety prompt changes, When the Sentinel prompt hash is computed, Then it differs from the pre-PRD-12 value", () => {

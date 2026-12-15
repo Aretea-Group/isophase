@@ -113,6 +113,15 @@ export const InvestigationResult = z.object({
     })
     /** `reasoning` is deliberately excluded — pi-ai documents it as a subset of `output`. */
     .optional(),
+  /**
+   * `query_security_data` calls counted by outcome class (PRD-13 §4.1 D18).
+   *
+   * Counters, not content (ADR 008): keyed by a closed set of classes, never by table or query, and
+   * outside `config`, so per-alert numbers never fragment the condition key. Keys are read
+   * leniently — a class added later must not make this artifact unreadable to an older reader, nor
+   * an older artifact unreadable to a newer one. Absent on artifacts written before PRD-13.
+   */
+  queryOutcomes: z.record(z.string(), z.number().int().nonnegative()).optional(),
 });
 
 /** Fixed-size operational identity for the selected tabular security source (ADR 010 §5). */
@@ -163,6 +172,14 @@ export const InvestigationRunConfig = z.object({
   alertWindow: z.string().min(1).optional(),
   /** Connector-side query row cap, when the selected source exposes one. */
   queryMaxRows: z.number().int().positive().optional(),
+  /**
+   * Whether turn 0 carried schema coverage (PRD-13 §4.1 D14). Recorded from PRD-13 Phase 1 on, so
+   * ADR 008's whole-`config` hash makes it a condition axis without further code. Absent on runs
+   * written before PRD-13, which never had coverage.
+   */
+  schemaCoverage: z.boolean().optional(),
+  /** The operator's ISO 8601 empty-table age threshold, when one was set (D10). */
+  schemaPruneAfter: z.string().min(1).optional(),
   /** Retained only so artifacts written before the neutral source boundary remain readable. */
   sentinelBaseUrl: z.string().min(1).optional(),
   modelBaseUrl: z.string().min(1).optional(),

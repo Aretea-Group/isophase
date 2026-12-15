@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { computePromptHash } from "../src/provenance.ts";
+import type { SkillRef } from "../src/skills.ts";
 import {
   alertWindowOf,
   createDefenderSourceBundle,
@@ -8,6 +9,11 @@ import {
   createSentinelSourceBundle,
   queryMaxRowsOf,
 } from "../src/source-profile.ts";
+
+/** Every skill section of a profile, as one string, for content assertions. */
+function skillText(skills: readonly SkillRef[]): string {
+  return skills.map((skill) => skill.section).join("\n\n");
+}
 
 const DEFENDER_CONFIG = {
   id: "defender",
@@ -35,15 +41,20 @@ describe("selected Sentinel source profile", () => {
     expect(bundle.profile.queryParameterDescription).toContain("Read-only KQL");
     expect(bundle.profile.initialContext.alertIntroduction).toContain("Microsoft Sentinel alert");
     expect(bundle.profile.initialContext.tablesIntroduction).toContain("Microsoft Sentinel tables");
-    expect(bundle.profile.queryGuidance).toContain("## Querying Sentinel");
-    expect(bundle.profile.guidanceActivationTools).toEqual([
+    expect(bundle.profile.skills.map((skill) => skill.name)).toEqual([
+      "kql-investigation",
+      "sentinel-query",
+    ]);
+    expect(skillText(bundle.profile.skills)).toContain("# Querying Sentinel");
+    expect(bundle.profile.skillActivationTools).toEqual([
       "get_security_schema",
       "query_security_data",
     ]);
     expect(Object.isFrozen(bundle)).toBe(true);
     expect(Object.isFrozen(bundle.profile)).toBe(true);
     expect(Object.isFrozen(bundle.profile.initialContext)).toBe(true);
-    expect(Object.isFrozen(bundle.profile.guidanceActivationTools)).toBe(true);
+    expect(Object.isFrozen(bundle.profile.skillActivationTools)).toBe(true);
+    expect(Object.isFrozen(bundle.profile.skills)).toBe(true);
   });
 
   test("selects Azure transport identity with the same Sentinel/KQL query behavior", () => {
@@ -68,15 +79,15 @@ describe("selected Sentinel source profile", () => {
       query: azure.profile.queryToolDescription,
       parameter: azure.profile.queryParameterDescription,
       context: azure.profile.initialContext,
-      guidance: azure.profile.queryGuidance,
-      activation: azure.profile.guidanceActivationTools,
+      skills: azure.profile.skills,
+      activation: azure.profile.skillActivationTools,
     }).toEqual({
       schema: mock.profile.schemaToolDescription,
       query: mock.profile.queryToolDescription,
       parameter: mock.profile.queryParameterDescription,
       context: mock.profile.initialContext,
-      guidance: mock.profile.queryGuidance,
-      activation: mock.profile.guidanceActivationTools,
+      skills: mock.profile.skills,
+      activation: mock.profile.skillActivationTools,
     });
   });
 });
@@ -96,8 +107,12 @@ describe("selected Defender source profile", () => {
     expect(bundle.profile.target).not.toContain("tenant");
     expect(bundle.profile.initialContext.alertIntroduction).toContain("Microsoft Defender XDR");
     expect(bundle.profile.initialContext.tablesIntroduction).toContain("advanced hunting");
-    expect(bundle.profile.queryGuidance).toContain(
-      "## Querying Microsoft Defender advanced hunting",
+    expect(bundle.profile.skills.map((skill) => skill.name)).toEqual([
+      "kql-investigation",
+      "defender-query",
+    ]);
+    expect(skillText(bundle.profile.skills)).toContain(
+      "# Querying Microsoft Defender advanced hunting",
     );
     expect(Object.isFrozen(bundle.profile)).toBe(true);
   });
@@ -120,7 +135,7 @@ describe("selected Defender source profile", () => {
   });
 
   test("the Defender overlay carries what the probe measured, not Sentinel's vocabulary", () => {
-    const guidance = createDefenderSourceBundle(DEFENDER_CONFIG).profile.queryGuidance;
+    const guidance = skillText(createDefenderSourceBundle(DEFENDER_CONFIG).profile.skills);
 
     // The trap an agent arriving with Sentinel's vocabulary falls into first.
     expect(guidance).toContain("Timestamp");
@@ -134,10 +149,12 @@ describe("selected Defender source profile", () => {
   });
 
   test("the Defender overlay states the configured row cap", () => {
-    const guidance = createDefenderSourceBundle({
-      ...DEFENDER_CONFIG,
-      queryMaxRows: 1_234,
-    }).profile.queryGuidance;
+    const guidance = skillText(
+      createDefenderSourceBundle({
+        ...DEFENDER_CONFIG,
+        queryMaxRows: 1_234,
+      }).profile.skills,
+    );
 
     expect(guidance).toContain("at most 1234 rows");
     expect(guidance).not.toContain("at most 500 rows");
@@ -164,7 +181,7 @@ describe("the static source-id map", () => {
   test("a Defender bundle stands alone, with no Sentinel anything", () => {
     const defender = createSecuritySourceBundle(DEFENDER_CONFIG);
 
-    expect(defender.profile.queryGuidance).not.toContain("Querying Sentinel");
+    expect(skillText(defender.profile.skills)).not.toContain("Querying Sentinel");
     expect(defender.profile.schemaToolDescription).not.toContain("Sentinel");
     expect(defender.profile.queryToolDescription).not.toContain("Sentinel");
     expect(defender.profile.initialContext.tablesIntroduction).not.toContain("Sentinel");

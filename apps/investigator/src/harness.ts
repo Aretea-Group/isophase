@@ -5,7 +5,7 @@ import {
   type StreamFn,
   type ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
-import type { Api, Model } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, type Api, type Model } from "@earendil-works/pi-ai";
 import type { SecurityAlert } from "@soc/contracts";
 
 import type { WebSearchClient } from "./clients/brave.ts";
@@ -20,8 +20,16 @@ import {
   InvestigationTimeoutError,
 } from "./errors.ts";
 import { SUBMISSION_DEADLINE_REMINDER, SUBMISSION_FOLLOW_UP } from "./instructions.ts";
+import {
+  classifyQueryOutcome,
+  emptyOutcomeCounts,
+  queryArgument,
+  type QueryOutcomeClass,
+} from "./query-outcomes.ts";
+import { skillSectionName } from "./skills.ts";
 import type { SecuritySourceSet } from "./source-profile.ts";
 import { createInvestigationTools, INVESTIGATION_TOOL_NAMES } from "./tools/index.ts";
+import { QUERY_SECURITY_DATA } from "./tools/query-security-data.ts";
 
 export interface InvestigateOptions {
   /**
@@ -77,6 +85,14 @@ export interface InvestigationMetrics {
   };
   /** What the provider actually served, when it says. `model.id` is only an alias (**D16**). */
   servedModelId?: string;
+  /**
+   * Every `query_security_data` call, counted by outcome class (PRD-13 §4.1 D18).
+   *
+   * Counters over a closed set of classes, as `toolCalls` is over a closed set of tools: never the
+   * query, never the table. Derived from exactly what a trace records, so
+   * `scripts/query-outcomes.ts` counts the same run the same way (AC17).
+   */
+  queryOutcomes: Record<QueryOutcomeClass, number>;
 }
 
 export interface InvestigationHarnessOptions {
@@ -107,6 +123,7 @@ function collectMetrics(
   messages: readonly AgentMessage[],
   turns: number,
   toolCalls: Record<string, number>,
+  queryOutcomes: Record<QueryOutcomeClass, number>,
 ): InvestigationMetrics {
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, costUsd: 0 };
   let servedModelId: string | undefined;
@@ -129,7 +146,21 @@ function collectMetrics(
     toolCalls,
     usage,
     ...(servedModelId === undefined ? {} : { servedModelId }),
+    queryOutcomes,
   };
+}
+
+/** The text a tool result carried to the model, as the trace records it. */
+function resultText(result: unknown): string {
+  const content = (result as { content?: unknown } | undefined)?.content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter(
+      (part): part is { type: "text"; text: string } =>
+        typeof part === "object" && part !== null && (part as { type?: unknown }).type === "text",
+    )
+    .map((part) => part.text)
+    .join("");
 }
 
 /**
@@ -184,8 +215,10 @@ export class InvestigationHarness {
     let turns = 0;
     let timedOut = false;
     let aborted = false;
-    const pendingGuidance = new Set<string>();
-    const injectedGuidance = new Set<string>();
+    // Sources the agent has reached through a skill-activating tool. Which of
+    // their skills are already loaded is not tracked here: it is read back from the transcript, so
+    // the sections Pi replays and the sections this harness believes it sent cannot disagree (D4).
+    const activatedSources = new Set<string>();
 
     const tools = createInvestigationTools({
       security: {
@@ -193,8 +226,8 @@ export class InvestigationHarness {
         primaryId,
         onUse: (sourceId, toolName) => {
           const profile = toolSources.get(sourceId)?.profile;
-          if (profile?.guidanceActivationTools.includes(toolName) === true) {
-            pendingGuidance.add(sourceId);
+          if (profile?.skillActivationTools.includes(toolName) === true) {
+            activatedSources.add(sourceId);
           }
         },
       },
@@ -232,22 +265,26 @@ export class InvestigationHarness {
         turns += 1;
         return submission !== undefined || turns >= maxTurns ? { action: "end" } : undefined;
       },
-      // Source syntax guidance is irrelevant until the agent chooses telemetry. Add the selected
-      // profile's guidance after its first activating tool result so query repair and subsequent
-      // telemetry turns see it without spending initial context or repeating tool-result text.
-      // A later system message's `content` is appended to the prompt: in place for providers that
-      // accept mid-conversation system messages, folded into the leading one for those that do not.
-      prepareNextTurnWithContext: () => {
-        const profiles = [...securitySources.sources].flatMap(([id, bundle]) => {
-          if (!pendingGuidance.has(id) || injectedGuidance.has(id)) return [];
-          pendingGuidance.delete(id);
-          injectedGuidance.add(id);
-          return [bundle.profile.queryGuidance];
-        });
-        if (profiles.length === 0) return undefined;
-        return {
-          messages: [{ role: "system", content: profiles.join("\n\n"), timestamp: Date.now() }],
-        };
+      // Query skills are irrelevant until the agent chooses telemetry, so a source's skills load
+      // after its first activating tool use (PRD-13 D3) — the harness decides, never the model.
+      // Each skill is one named Pi system-message section (D4): a skill two sources share has one
+      // name and is sent once, and a later message can replace or withdraw it by name, which
+      // appended `content` never could. Providers that take mid-conversation system messages get
+      // the section in place; the rest have the leading system message rebuilt with it.
+      prepareNextTurnWithContext: ({ context }) => {
+        if (activatedSources.size === 0) return undefined;
+        const sent = getCurrentSystemMessage(context.messages)?.sections ?? {};
+        const sections: Record<string, string> = {};
+        for (const [id, bundle] of securitySources.sources) {
+          if (!activatedSources.has(id)) continue;
+          for (const skill of bundle.profile.skills) {
+            const name = skillSectionName(skill.name);
+            if (name in sent || name in sections) continue;
+            sections[name] = skill.section;
+          }
+        }
+        if (Object.keys(sections).length === 0) return undefined;
+        return { messages: [{ role: "system", content: "", sections, timestamp: Date.now() }] };
       },
     });
 
@@ -259,13 +296,32 @@ export class InvestigationHarness {
     const unsubscribe =
       options.onEvent === undefined ? undefined : agent.subscribe(options.onEvent);
 
+    const queryOutcomes = emptyOutcomeCounts();
+    // The query text of each in-flight `query_security_data` call, until its result is classified.
+    const pendingQueries = new Map<string, string | undefined>();
+
     // A second subscriber, always on. Tracing writes 0.16-23 MB per investigation and is off by
     // default; a count of tool calls is a number and belongs on the artifact regardless (PRD-6 §6.7).
     const unsubscribeMetrics = agent.subscribe((event) => {
-      if (event.type !== "tool_execution_start") return;
-      // Only the closed set: an unknown name would make the record grow with what the agent did.
-      const seen = toolCalls[event.toolName];
-      if (seen !== undefined) toolCalls[event.toolName] = seen + 1;
+      if (event.type === "tool_execution_start") {
+        // Only the closed set: an unknown name would make the record grow with what the agent did.
+        const seen = toolCalls[event.toolName];
+        if (seen !== undefined) toolCalls[event.toolName] = seen + 1;
+        if (event.toolName === QUERY_SECURITY_DATA.name) {
+          pendingQueries.set(event.toolCallId, queryArgument(event.args));
+        }
+        return;
+      }
+      if (event.type !== "tool_execution_end" || event.toolName !== QUERY_SECURITY_DATA.name) {
+        return;
+      }
+      const outcome = classifyQueryOutcome({
+        query: pendingQueries.get(event.toolCallId),
+        isError: event.isError,
+        text: resultText(event.result),
+      });
+      pendingQueries.delete(event.toolCallId);
+      queryOutcomes[outcome] += 1;
     });
 
     // Pi drains a follow-up only when the model would otherwise stop. A valid submission stops the
@@ -328,7 +384,7 @@ export class InvestigationHarness {
       // Inside the `finally`, so the ladder of throws below cannot skip it. The aggregate is
       // already in process — `agent.state` is public and assistant messages carry `usage` — so this
       // recovers a number the harness used to discard rather than reconstructing it from a JSONL.
-      options.onMetrics?.(collectMetrics(agent.state.messages, turns, toolCalls));
+      options.onMetrics?.(collectMetrics(agent.state.messages, turns, toolCalls, queryOutcomes));
     }
 
     if (submission) return submission;

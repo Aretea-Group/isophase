@@ -331,6 +331,11 @@ describe("AC12 — provenance and the condition key", () => {
    * It moved again, from `5c385038af3e`, when PRD-12 (ADR 015) added the untrusted-alert standing
    * order and restricted `web_fetch` to search results. Runs on either side land in different
    * conditions, which is intended.
+   *
+   * PRD-13 Phase 1 moved it from `1c005cb9a081`: query skills as named sections, D20's tool
+   * repairs, the `source` enum and the coverage wording, in the single move D16 allows. Since the
+   * enum, the active source ids are part of the tool schema, so the hash a real run records is the
+   * one keyed by its real ids — pinned below beside the profile-only form.
    */
   test("the single-source Sentinel prompt hash is pinned", () => {
     const sentinel = createSentinelSourceBundle({
@@ -338,6 +343,9 @@ describe("AC12 — provenance and the condition key", () => {
       baseUrl: "http://localhost:8787",
     }).profile;
 
-    expect(computePromptHash(sentinel)).toBe("1c005cb9a081");
+    expect(computePromptHash(sentinel)).toBe("6c1ad4c4a457");
+    expect(
+      computePromptHash({ primaryId: "sentinel", sources: new Map([["sentinel", sentinel]]) }),
+    ).toBe("5dfa16de57e6");
   });
 });

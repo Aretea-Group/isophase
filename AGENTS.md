@@ -216,8 +216,16 @@ against the tool schema first, so an invalid submission returns to the model as 
 error (ADR 005 §1).
 
 `query_security_data` returns the raw tabular result. Do not summarise, extract or normalise it —
-anything this layer emphasises is a playbook smuggled in through formatting. Its description and
-lazy syntax guidance come from the selected query profile, not from this layer.
+anything this layer emphasises is a playbook smuggled in through formatting. Its description comes
+from the selected query profile, and its syntax guidance from the profile's query skills —
+`apps/investigator/skills/<name>/SKILL.md`, bundled, force-loaded by the harness on a source's first
+schema or query use as named `skill:` sections, never chosen by the model (ADR 016 §1–§3).
+
+Errors propagate with the engine's message unedited. **Amended by ADR 016 §6:** facts the source
+itself reported may be *appended* after it — the leading table's real columns when the engine could
+not resolve a column, the five closest names for an unknown table in `get_security_schema` — and
+`source` is an enum of the active ids. The diagnostic is never rewritten and the query is never
+repaired in the tool; the model repairs its own query.
 
 Web content is untrusted: it returns inside an escaped provenance envelope and the system prompt
 standing-orders it as data rather than instructions (ADR 005 §3). `web_fetch` opens only URLs this

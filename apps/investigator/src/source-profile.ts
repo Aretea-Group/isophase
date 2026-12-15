@@ -9,7 +9,7 @@ import {
   type SentinelClientConfig,
 } from "@soc/sentinel-client";
 
-import { defenderQueryInstructions, SENTINEL_QUERY_INSTRUCTIONS } from "./query-instructions.ts";
+import { renderSkill, SKILLS, type SkillRef } from "./skills.ts";
 
 export interface SecuritySourceProfile {
   readonly kind: string;
@@ -23,8 +23,15 @@ export interface SecuritySourceProfile {
     alertIntroduction: string;
     tablesIntroduction: string;
   }>;
-  readonly queryGuidance: string;
-  readonly guidanceActivationTools: readonly string[];
+  /**
+   * The skills this source loads, in section order (PRD-13 §4.1 D5).
+   *
+   * Rendered once, here, so the text the harness sends and the text `computePromptHash` hashes are
+   * the same object. A skill two sources share appears in both lists and is sent once.
+   */
+  readonly skills: readonly SkillRef[];
+  /** The tools whose first use of this source loads its skills (D3). */
+  readonly skillActivationTools: readonly string[];
 }
 
 export interface SecuritySourceBundle {
@@ -39,7 +46,7 @@ export interface SecuritySourceSet {
   readonly primary: SecuritySourceBundle;
 }
 
-const GUIDANCE_ACTIVATION_TOOLS = Object.freeze([
+const SKILL_ACTIVATION_TOOLS = Object.freeze([
   "get_security_schema",
   "query_security_data",
 ] as const);
@@ -61,8 +68,11 @@ export function createSentinelSourceBundle(config: SentinelClientConfig): Securi
       tablesIntroduction:
         "These are the Microsoft Sentinel tables you can query. Request schemas for whichever look relevant.",
     }),
-    queryGuidance: SENTINEL_QUERY_INSTRUCTIONS,
-    guidanceActivationTools: GUIDANCE_ACTIVATION_TOOLS,
+    skills: Object.freeze([
+      renderSkill(SKILLS.kqlInvestigation),
+      renderSkill(SKILLS.sentinelQuery),
+    ]),
+    skillActivationTools: SKILL_ACTIVATION_TOOLS,
   });
 
   return Object.freeze({ client: createSecurityClient({ id: "sentinel", ...config }), profile });
@@ -99,8 +109,11 @@ export function createDefenderSourceBundle(config: SecuritySourceConfig): Securi
       tablesIntroduction:
         "These are the Microsoft Defender advanced hunting tables you can query. Request schemas for whichever look relevant.",
     }),
-    queryGuidance: defenderQueryInstructions(queryMaxRows),
-    guidanceActivationTools: GUIDANCE_ACTIVATION_TOOLS,
+    skills: Object.freeze([
+      renderSkill(SKILLS.kqlInvestigation),
+      renderSkill(SKILLS.defenderQuery, { maxRows: queryMaxRows }),
+    ]),
+    skillActivationTools: SKILL_ACTIVATION_TOOLS,
   });
 
   return Object.freeze({ client: createSecurityClient(config), profile });
