@@ -157,7 +157,7 @@ effect-size threshold is set.
      - Fewer than 8 is a shortfall, not a failure: the arms are extended once, by the same number of
        draws for every alert, before anyone looks at the outcome. If the minimum is still missed,
        the result is "inconclusive".
-   - **What each result means** (fixed before arm B runs):
+   - **What each result means** (fixed before arm B runs; confirmed by the user on 2026-12-15):
      - *Significant improvement and no harm:* ship.
      - *Inconclusive, or not significant, and no harm:* ship. The repair only appends facts the
        source reported, so it is judged as low-risk. AC22's replay is then the evidence that the
