@@ -83,8 +83,8 @@ fixed in advance of that measurement.
    - **What a rule needs.** Every rule either answers a failure kind observed in this agent's
      traces in at least two scenarios or alerts, or carries a published source. Appendix A records
      which, per rule.
-   - **What the content is.** Today's rules (they fixed two failure kinds) and two additions with
-     support: the `first` keyword, and reading zero rows.
+   - **What the content is.** Today's rules (they fixed two failure kinds) and three additions
+     with support: the `first` keyword, cut results and the context budget, and reading zero rows.
    - **What is held back.** Rules with no supporting evidence, such as join cardinality, stable
      identifiers, case-sensitivity and `has`/`contains`, are candidates only. They are added when
      the benchmark's traces show them.
@@ -440,9 +440,12 @@ fixed in advance of that measurement.
 ### 4.3 Design details
 
 **Skill content (G2).** The drafts are in Appendix A, each rule tagged with its evidence.
-- **The content barely changes.** It is today's overlay text, split across three files, plus two
+- **The content barely changes.** It is today's overlay text, split across three files, plus three
   additions:
   - the `first` keyword, observed in the pilot in two units;
+  - cut results: a result over the size budget keeps only its first rows, so aggregate or project
+    first, and re-ask more narrowly instead of reading on. This keeps context from bloating. It
+    rests on the pilot's 12 cut results and the early token-limit failures;
   - reading zero rows, supported by the pilot's 73 zero-row results and arXiv 2610.10608.
 
   So arm B's difference from arm A is mainly D20's tool repairs, and the benchmark measures them
@@ -457,8 +460,7 @@ fixed in advance of that measurement.
   - stable identifiers;
   - case-sensitive operators;
   - `has`/`contains`;
-  - dynamic columns;
-  - truncation (the tool's notice already covers it).
+  - dynamic columns.
 - **Length:** `kql-investigation` stays under 350 words. The source skills keep today's text: about
   80 words for Sentinel and 310 for Defender.
 
@@ -603,6 +605,7 @@ pending.
 | Failed-query rate | | | |
 | Per class: `unknown_column`, `syntax`, `tool_argument`, `no_time_column`, … | | | |
 | `zero_rows` per investigation | | | |
+| `truncated` per investigation, and result characters per investigation | | | |
 | Next-call recovery after `unknown_column` (A4) | | | |
 | Lab verdict accuracy | | | |
 | Query calls, turns and cost per investigation | | | |
@@ -806,7 +809,7 @@ pending.
 These are the starting content for Phase 1.
 - **Mostly today's overlay text.** Most of it is `query-instructions.ts` as it stands, split into a
   shared skill and two source skills, with wording kept so arm A's fixes carry over.
-- **Two additions,** marked ⊕ in the table below.
+- **Three additions,** marked ⊕ in the table below.
 - **Leak-checked.** None names a table, entity or query shape used by a scored scenario's
   discriminating evidence.
 
@@ -819,6 +822,7 @@ These are the starting content for Phase 1.
 | Start with the questions that decide verdict and impact; batch; do not repeat | shared | today's overlay (no failure kind attached) |
 | `\| count`; name aggregates; never `order by count()`; no comma before `by` | shared | captured Azure `SEM0100` on `order by count()` (`azure.test.ts:308`) |
 | ⊕ Do not use `first` as a name | shared | pilot: 2 failures, on both sources, after the overlay |
+| ⊕ Results over the size budget are cut to their first rows; aggregate or project first, re-ask narrower | shared | pilot: 12 post-overlay results cut to fit; the provider token-limit failures (`51c24a4`); the user's call, 2026-12-15 |
 | ⊕ Zero rows is not proof of absence; check the filter can match | shared | pilot: 73 of 147 successes returned zero rows; arXiv 2610.10608 (98.6% vs 30.3% dismissal) |
 | 500-row cap; aggregate and project | Sentinel | today's overlay; the provider token-limit failures (`51c24a4`) |
 | Some tables have no datetime column | Sentinel | pilot class `no_time_column`: 39 → 1 once the line landed |
@@ -831,7 +835,7 @@ The zero-row wording is provisional until Phase 0a's breakdown (§10 Q5).
 ````markdown
 ---
 name: kql-investigation
-description: Rules for writing KQL during an alert investigation: schema first, naming aggregates, and what an empty result does and does not show. Loaded with every KQL data source.
+description: Rules for writing KQL during an alert investigation: schema first, naming aggregates, keeping results inside the size budget, and what an empty result does and does not show. Loaded with every KQL data source.
 ---
 
 # Writing KQL during an investigation
@@ -841,6 +845,8 @@ A schema lookup and a query that depends on it are not independent: if you do no
 Before querying, identify the unresolved questions whose answers could change the verdict or impact. Start with those two decision axes and add another line of enquiry only when evidence reveals a material pivot. Prefer one aggregated query that covers related facts, and batch independent questions in one turn. Do not repeat a question that returned evidence already answered.
 
 Use '| count' for a row count. Never write '| order by count()': order by must reference an output column, so name the aggregate and write '| summarize total=count() by Column | order by total desc'. Do not put a comma before 'by'. Apply the same naming rule whenever a later operator refers to an aggregate. Do not name anything 'first': it is a KQL keyword and the query is rejected. Use names such as 'FirstSeen' and 'LastSeen'.
+
+Every result has a size budget. A result over it is cut to its first rows, which are not a sample, and the tool says so. A cut result cannot show a count, a maximum or an absence, and it spends context on rows you may not need. So aggregate or project before asking for rows, and when a result was cut, ask again more narrowly instead of reading on.
 
 Zero rows means this query matched nothing. It does not show that the activity did not happen. Before an absence counts as evidence, make sure the filter could have matched: run the same table and time range without the entity filter, or list the values the column actually holds with '| summarize n=count() by Column'.
 ````
