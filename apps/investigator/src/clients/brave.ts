@@ -36,6 +36,13 @@ export class BraveSearchClient implements WebSearchClient {
   }
 
   async search(query: string, signal?: AbortSignal): Promise<WebSearchResult[]> {
+    // Leaving the key unset is the operator's off switch for all web research: with nothing
+    // searched, web_fetch's allowlist is empty too (PRD-12 §4.1 D7).
+    if (this.#apiKey === "") {
+      throw new Error(
+        "Web search is not configured for this deployment, so web_fetch is unavailable too. Continue with the telemetry.",
+      );
+    }
     const url = `${ENDPOINT}?q=${encodeURIComponent(query)}&count=${this.#count}`;
     const timeout = AbortSignal.timeout(this.#timeoutMs);
 

@@ -327,6 +327,10 @@ describe("AC12 — provenance and the condition key", () => {
    * property unconditional. ADR 011 §14 records that as a deliberate deviation from PRD-8 AC2 and
    * accepts the corpus split it causes. Pinning the new value is what makes the *next* move
    * deliberate too — this test failing means someone changed what the agent is told.
+   *
+   * It moved again, from `5c385038af3e`, when PRD-12 (ADR 015) added the untrusted-alert standing
+   * order and restricted `web_fetch` to search results. Runs on either side land in different
+   * conditions, which is intended.
    */
   test("the single-source Sentinel prompt hash is pinned", () => {
     const sentinel = createSentinelSourceBundle({
@@ -334,6 +338,6 @@ describe("AC12 — provenance and the condition key", () => {
       baseUrl: "http://localhost:8787",
     }).profile;
 
-    expect(computePromptHash(sentinel)).toBe("5c385038af3e");
+    expect(computePromptHash(sentinel)).toBe("1c005cb9a081");
   });
 });

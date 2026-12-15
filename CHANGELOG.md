@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.1](https://github.com/Aretea-Group/isophase/compare/v1.0.0...v1.0.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **contracts:** close the last KQL egress spellings the recheck found ([0e443db](https://github.com/Aretea-Group/isophase/commit/0e443db2166c76853b1023107fe1e79f52c12faf))
+* **investigator:** close PRD-12 build-review gaps ([dea3527](https://github.com/Aretea-Group/isophase/commit/dea3527c8dbfee22a44686f48bb610473dba1f3c))
+* **investigator:** close PRD-12 recheck gaps in defang and KQL egress ([f1deb6d](https://github.com/Aretea-Group/isophase/commit/f1deb6d3608b3aae9af34b129647885cb2101a33))
+* **investigator:** close the web and query exfiltration paths for unattended runs ([962e427](https://github.com/Aretea-Group/isophase/commit/962e42797eef65e85ea659e284c83178e0bbdbb8))
+
 ## [1.0.0](https://github.com/Aretea-Group/isophase/compare/v0.1.1...v1.0.0) (2026-10-05)
 
 

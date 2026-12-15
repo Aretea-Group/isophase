@@ -13,6 +13,7 @@ import {
 } from "./query-security-data.ts";
 import type { SecurityToolSources } from "./source-routing.ts";
 import { createSubmitInvestigationTool, SUBMIT_INVESTIGATION } from "./submit-investigation.ts";
+import { FetchAllowlist } from "./web-envelope.ts";
 import { createWebFetchTool, WEB_FETCH } from "./web-fetch.ts";
 import { createWebSearchTool, WEB_SEARCH } from "./web-search.ts";
 
@@ -71,6 +72,8 @@ export function createInvestigationTools(deps: InvestigationToolDeps): AgentTool
     [...deps.security.sources].map(([id, source]) => [id, source.profile] as const),
   );
   const descriptions = securityToolDescriptions(profiles, deps.security.primaryId);
+  // One allowlist per investigation, shared by the two web tools (PRD-12 §4.1 D1).
+  const allowlist = new FetchAllowlist();
   // Same order as `TOOLS`; `tool-surface.test.ts` asserts it stays that way.
   return [
     createGetSecuritySchemaTool(deps.security, descriptions.schema),
@@ -80,8 +83,8 @@ export function createInvestigationTools(deps: InvestigationToolDeps): AgentTool
       descriptions.queryParameter,
       deps.resultMaxChars,
     ),
-    createWebSearchTool(deps.webSearch),
-    createWebFetchTool(deps.webFetch),
+    createWebSearchTool(deps.webSearch, allowlist),
+    createWebFetchTool(deps.webFetch, allowlist),
     createSubmitInvestigationTool(deps.onSubmit),
   ] as AgentTool[];
 }

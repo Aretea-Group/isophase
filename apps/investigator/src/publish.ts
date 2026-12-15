@@ -28,7 +28,8 @@ type SummaryRecord = z.infer<typeof InvestigationSummaryRecord>;
  * It states a likelihood and stops. **No classification, no determination, no recommended action** —
  * PRD-10 §3 fences those out permanently, and this function is where the temptation actually lands.
  */
-export function renderFindings(summary: SummaryRecord): string {
+export function renderFindings(record: SummaryRecord): string {
+  const summary = defangSummary(record);
   const lines = [
     `Automated investigation — ${summary.tpPercent}% true positive, ${summary.fpPercent}% false positive.`,
     ...(summary.impact === undefined ? [] : [`Impact: ${summary.impact}.`]),
@@ -110,7 +111,8 @@ export function findingsComment(
  * the verdict, what happened, the single strongest piece of evidence, and where the rest is. The
  * disclaimer stays because it is the sentence that stops a reader assuming the case was actioned.
  */
-export function renderBrief(summary: SummaryRecord): string {
+export function renderBrief(record: SummaryRecord): string {
+  const summary = defangSummary(record);
   const evidence = summary.keyEvidence[0];
   const lines = [
     `Automated investigation — ${summary.tpPercent}% true positive${summary.impact === undefined ? "" : `, impact ${summary.impact}`}.`,
@@ -121,6 +123,47 @@ export function renderBrief(summary: SummaryRecord): string {
     "Automated agent; this alert's status and classification are unchanged. Full findings and the queries behind them are in the run artifact.",
   ];
   return lines.join("\n");
+}
+
+/**
+ * Every summary-derived field with its URLs made non-clickable (PRD-12 §4.1 D6).
+ *
+ * A comment steered by a hostile page is sticky — the marker makes a re-run report
+ * `alreadyPresent` rather than replace it — so it should at least not hand the analyst a live link.
+ * Defanged before `renderBrief` clips, so the clip cannot cut a defanged URL back into a live one.
+ * The run artifact keeps the summary as submitted; only the comment is rewritten.
+ */
+function defangSummary(summary: SummaryRecord): SummaryRecord {
+  return {
+    ...summary,
+    tpReason: defangUrls(summary.tpReason),
+    fpReason: defangUrls(summary.fpReason),
+    whatHappened: defangUrls(summary.whatHappened),
+    keyEvidence: summary.keyEvidence.map(defangUrls),
+    ...(summary.researchDone === undefined
+      ? {}
+      : { researchDone: summary.researchDone.map(defangUrls) }),
+  };
+}
+
+/**
+ * `https://evil.example/p` → `hxxps://evil[.]example/p`, in any letter case.
+ *
+ * Works on the whole URL token, from the first scheme to the next whitespace, so a scheme nested
+ * inside it (`https://https://evil.example`, `https://a@http://evil.example`) is defanged too, as
+ * are dots anywhere in the token. No word boundary before the scheme, so `see_https://…` is caught,
+ * and any run of slashes or backslashes after the colon, which browsers normalise.
+ */
+export function defangUrls(text: string): string {
+  return text.replaceAll(/h(?:tt)ps?:[/\\]+\S*/gi, (token) =>
+    token
+      .replaceAll(
+        /(h)(tt)(ps?):/gi,
+        (_match, h: string, tt: string, scheme: string) =>
+          `${h}${tt.replaceAll(/t/gi, (t) => (t === "T" ? "X" : "x"))}${scheme}:`,
+      )
+      .replaceAll(".", "[.]"),
+  );
 }
 
 function clip(text: string, limit: number): string {

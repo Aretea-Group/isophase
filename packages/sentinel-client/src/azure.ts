@@ -4,6 +4,8 @@ import {
   QueryTable,
   SecurityAlert,
   SecuritySchema,
+  externalAccessRefusal,
+  usesExternalAccess,
   type CorpusIdentity,
 } from "@soc/contracts";
 import { z } from "zod";
@@ -296,6 +298,10 @@ export class AzureSentinelClient implements SecurityDataSource {
         400,
         "Control commands are not permitted. Azure Sentinel queries must be read-only KQL.",
       );
+    }
+    const external = usesExternalAccess(query);
+    if (external !== undefined) {
+      throw new SentinelApiError("query_error", 400, externalAccessRefusal(external));
     }
 
     // `take` and the reported cap derive from one constant. They used to be `QUERY_MAX_ROWS = 500`
