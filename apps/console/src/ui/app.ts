@@ -2226,7 +2226,14 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       return;
     }
 
-    const copied = renderer.copyToClipboardOSC52(text);
+    // OpenTUI 0.9 throws where 0.5 returned false (a `NativeError` when the session cannot write
+    // the escape sequence), so both mean the same refusal to the operator.
+    let copied: boolean;
+    try {
+      copied = renderer.copyToClipboardOSC52(text);
+    } catch {
+      copied = false;
+    }
     state.notice = copied
       ? ` copied ${what} — ${text.length} characters`
       : ` this terminal refused the copy (OSC 52 unsupported)`;
