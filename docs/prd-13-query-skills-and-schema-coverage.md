@@ -163,9 +163,10 @@ effect-size threshold is set.
        source reported, so it is judged as low-risk. AC22's replay is then the evidence that the
        appended list offers the right column.
      - *Any significant harm:* do not ship the repair.
-   - **The comparison.** Arm A (`bench/pre-skills`) and arm B (Phase 2 head) run interleaved, in
+   - ~~**The comparison.** Arm A (`bench/pre-skills`) and arm B (Phase 2 head) run interleaved, in
      the same session, on the same Defender alerts younger than 30 days. That bench is where 13 of
-     the 20 failures happened.
+     the 20 failures happened.~~ → 2026-12-15, §12 A2: no Defender bench; the column repair ships
+     as low-risk.
    - **Harm checks,** with Holm correction across all harm tests: no failure class rises, and lab
      per-scenario verdict accuracy does not fall. The 14 scored lab scenarios are run for this.
    - **Reported, not gated:** failed queries per investigation, against the pilot baseline of 1.33.
@@ -909,8 +910,9 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       _(evidence: scripts/query-outcomes.test.ts — captured cases and the emulator run, plus apps/investigator/test/query-outcomes.test.ts · bun test scripts/query-outcomes.test.ts apps/investigator/test/query-outcomes.test.ts, Kusto Emulator · 2026-12-15)_
 - [ ] **AC18** — Given arms A and B run per D19 at the pre-registered K, When the comparison runs,
       Then:
-      - the G7 verdict on the Defender bench is computed by the pre-registered rules: significant,
-        inconclusive or harmful;
+      - ~~the G7 verdict on the Defender bench is computed by the pre-registered rules: significant,
+        inconclusive or harmful;~~ → 2026-12-15, §12 A2: decided as "ship as low-risk" without
+        the Defender bench;
       - no harm test, Holm-corrected, is significant on either bench;
       - the `tool_argument` and `reserved_word` classes are lower in B.
 
@@ -1139,3 +1141,13 @@ it is dropped from both arms, and the drop is recorded in §6.
   rows at all and nothing depends on a table having a time column. Age pruning stays opt-in behind
   `INVESTIGATOR_SCHEMA_PRUNE_AFTER` (D10). Falsifies D8's Defender bullet and the Defender row of
   §4.3's coverage table — both struck through in place.
+- **A2 — 2026-12-15 — no Defender bench; the column repair ships as low-risk.** Asked whether more
+  Defender alerts younger than 30 days could be produced for the bench, the user answered "that's
+  unfortunately not possible"; the tenant holds one. Asked whether to accept the expected
+  "inconclusive" up front rather than pay for the bench — the pilot's follow-up already succeeds in
+  17 of 18 failing turns, and 8 informative alerts could detect only a difference of about 0.17 —
+  the user answered "that's accepted". G7's verdict is therefore "ship as low-risk", the outcome
+  its own rules give an inconclusive result, and AC22's replay stands as the evidence that the
+  appended list holds the right column. Falsifies G7's Defender-bench comparison and AC18's G7
+  verdict clause — both struck through in place. AC18's lab harm checks and AC19 and AC24 are
+  untouched by this entry.
