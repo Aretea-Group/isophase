@@ -171,14 +171,15 @@ effect-size threshold is set.
      per-scenario verdict accuracy does not fall. The 14 scored lab scenarios are run for this.
    - **Reported, not gated:** failed queries per investigation, against the pilot baseline of 1.33.
 8. **G8 — Coverage measurably reduces wasted queries live.**
-   - **The comparison.** The same live alerts run with coverage off and on: ten Azure alerts and
-     ten Defender alerts.
-   - **What must hold.** With coverage on, there are fewer failed or zero-row queries per
+   - ~~**The comparison.** The same live alerts run with coverage off and on: ten Azure alerts and
+     ten Defender alerts.~~ → dropped 2026-12-15, §12 A3.
+   - ~~**What must hold.** With coverage on, there are fewer failed or zero-row queries per
      investigation against tables coverage calls empty or not queryable. This is tested by D19's
-     procedure, with the alert as the unit.
+     procedure, with the alert as the unit.~~ → dropped 2026-12-15, §12 A3.
    - **No hidden evidence.** No table Phase 0b proved to hold data is missing from turn 0.
    - **Expired data is flagged before the first query (D21).** In the pilot, 40 of 73 zero-row
-     results came from alerts past retention. AC24 measures it on expired alerts.
+     results came from alerts past retention. ~~AC24 measures it on expired alerts.~~ → dropped
+     2026-12-15, §12 A3; AC23 proves the notice appears.
 9. **G9 — Every run records its query outcomes.** Each run artifact carries per-class counts of
    query outcomes, in classes taken from the pilot. A script derives the same counts from traces,
    including traces written before this PRD.
@@ -667,7 +668,8 @@ repair. Bug-fix classes are at or near zero in arm B.
 **Phase 4 — Live coverage proof.** Flag-on investigations against the live workspace and the
 Defender tenant, with the live criteria proven on their output.
 
-*Exit:* AC6, AC7, AC12, AC19 and AC24 green, plus the §6 live numbers.
+*Exit:* AC6, AC7 and AC12 green, plus the §6 live numbers. ~~AC19 and AC24~~ → dropped
+2026-12-15, §12 A3.
 
 ## 6. Success criteria / Metrics
 
@@ -711,9 +713,11 @@ Defender tenant, with the live criteria proven on their output.
 | Lab verdict accuracy | | | |
 | Query calls, turns and cost per investigation | | | |
 
-**Live coverage (G8)** uses the same procedure, with alerts as units and coverage off vs on:
+~~**Live coverage (G8)** uses the same procedure, with alerts as units and coverage off vs on:~~
 - turn-0 table-block tokens, against a baseline of 4,751 for both sources;
-- failed and zero-row queries against `empty` or `inaccessible` tables, per investigation.
+- ~~failed and zero-row queries against `empty` or `inaccessible` tables, per investigation.~~
+  → the off-vs-on comparison dropped 2026-12-15, §12 A3; turn-0 tokens are still recorded from
+  the live runs.
 
 **Recorded in Phase 0a (2026-12-15)** — `scripts/query-outcomes.ts` over 60 of the 64 pilot traces
 found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
@@ -809,7 +813,7 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       - the artifact records `outcome: "applied"` with counts matching the turn-0 block.
 
       _(test: live, Azure workspace)_
-- [ ] **AC7** — Given the live Defender tenant with the flag on, When one alert is investigated,
+- [x] **AC7** — Given the live Defender tenant with the flag on, When one alert is investigated,
       Then:
       - every candidate table that did not resolve is named as not queryable;
       - no resolved table is named so;
@@ -817,6 +821,7 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       - two investigations inside an hour issue one inventory call between them.
 
       _(test: live, Defender tenant)_
+      _(evidence: apps/investigator/test/integration/coverage-defender.live.test.ts — the tenant's two oldest alerts past retention (§12 A3), one process: 35 resolved, 6 named not queryable, `applied` with `retentionNotice: true` on both, 1 inventory call · DEFENDER_LIVE_TEST=true INVESTIGATOR_LIVE_RUN_TEST=true bun test apps/investigator/test/integration/coverage-defender.live.test.ts, live Defender tenant, openai/gpt-5.6-luna · 2026-12-15)_
 - [x] **AC8** — Given Mock Sentinel answering `/coverage` with 503 or timing out past the budget,
       When an investigation starts with the flag on, Then it proceeds with today's full table list,
       completes, and the artifact records `outcome: "failed"`.
@@ -918,13 +923,13 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
 
       The verdict is recorded in §6, with the effect, its interval and the p-values.
       _(test: live, test environment with a real model; Defender bench on the live tenant)_
-- [ ] **AC19** — Given ten live Azure alerts and ten live Defender alerts, run with coverage off and
-      on, at the pre-registered K and all younger than 30 days, When compared, Then:
-      - failed and zero-row queries against `empty` or `inaccessible` tables fall significantly
-        per D19;
-      - no table Phase 0b proved to hold data was missing from any flag-on turn 0.
+- [ ] **AC19** — ~~Given ten live Azure alerts and ten live Defender alerts, run with coverage off and
+      on, at the pre-registered K and all younger than 30 days, When compared, Then:~~
+      - ~~failed and zero-row queries against `empty` or `inaccessible` tables fall significantly
+        per D19;~~
+      - ~~no table Phase 0b proved to hold data was missing from any flag-on turn 0.~~
 
-      _(test: live, Azure workspace and Defender tenant)_
+      **Dropped 2026-12-15 — §12 A3.** _(test: live, Azure workspace and Defender tenant)_
 - [x] **AC20** — Given the Kusto Emulator and a query naming a column the table lacks, When
       `query_security_data` runs it, Then:
       - the thrown message begins with the engine's message unchanged;
@@ -959,10 +964,11 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       records `retentionNotice: true`. And Given an alert 10 days old, Then there is no notice.
       _(test: integration, real Pi `Agent`, mocks the model stream and the source)_
       _(evidence: apps/investigator/test/coverage.test.ts:313–343 · bun test apps/investigator/test/coverage.test.ts · 2026-12-15)_
-- [ ] **AC24** — Given Defender alerts older than 30 days, run with the flag off and on at the
+- [ ] **AC24** — ~~Given Defender alerts older than 30 days, run with the flag off and on at the
       pre-registered K, When compared, Then zero-row queries per investigation are reported for both
       arms, with the D19 test result. It is reported, not gated: the notice is meant to cut the
-      largest pilot waste, and this is where that is shown. _(test: live, Defender tenant)_
+      largest pilot waste, and this is where that is shown.~~
+      **Dropped 2026-12-15 — §12 A3.** _(test: live, Defender tenant)_
 
 ## 10. Open questions
 
@@ -1151,3 +1157,12 @@ it is dropped from both arms, and the drop is recorded in §6.
   appended list holds the right column. Falsifies G7's Defender-bench comparison and AC18's G7
   verdict clause — both struck through in place. AC18's lab harm checks and AC19 and AC24 are
   untouched by this entry.
+- **A3 — 2026-12-15 — no live off-vs-on coverage comparison; AC7 runs on aged alerts.** Asked
+  whether AC19 and AC24 — which need ten live Azure and ten recent Defender alerts, and a set of
+  aged Defender alerts, each run with coverage off and on — should be carried or dropped, the user
+  answered "Yes drop". Asked whether to run AC7 on the tenant's one recent alert, the user answered
+  "Just use alerts older than 30 days"; AC7 names no alert age, so it stands, run on aged alerts.
+  The flag stays off by default (Q2), and G8's wasted-query claim is left without a live
+  measurement: AC6, AC7 and AC12 still prove coverage is correct, not that it saves queries.
+  Falsifies G8's comparison and "what must hold" bullets, G8's AC24 sentence, Phase 4's exit for
+  AC19 and AC24, §6's live off-vs-on comparison, AC19 and AC24 — all struck through in place.
