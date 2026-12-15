@@ -533,6 +533,13 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
 
 ### 4.4 Platform facts
 
+- **F7 — The test environment is provided outside this PRD.** It is a NixOS environment with a
+  Docker daemon for the x86_64 Kusto Emulator, a model provider key, and read-only Azure workspace
+  and Defender credentials. Write permissions for publishing must be absent and `PUBLISH_FINDINGS`
+  off. Secrets are delivered there and never enter the repository, and run data stays in ignored
+  paths (`.data/`, `/runs/`). *Unverified until provisioned.* Every `integration` and `live`
+  criterion depends on it. Until it exists, only `unit` criteria can be proven.
+
 - **F1 — Bun text import, bundling and YAML.** *Verified 2026-12-15.*
   - Bun 1.3.13 imports a `.md` file with `with { type: "text" }`.
   - `bun build --target bun` inlines it, and the bundle runs from another directory.
@@ -804,7 +811,7 @@ tenant, with the live criteria proven on their output.
       - on both benches, no failure class and no lab accuracy measure shows significant harm.
 
       The verdict is recorded in §6, with the effect, its interval and the p-values.
-      _(test: live, user's machine with a real model; Defender bench on the live tenant)_
+      _(test: live, test environment with a real model; Defender bench on the live tenant)_
 - [ ] **AC19** — Given ten live Azure alerts and ten live Defender alerts, run with coverage off and
       on at a K computed the same way, When compared, Then:
       - failed and zero-row queries against `empty` or `inaccessible` tables fall significantly
@@ -845,7 +852,7 @@ tenant, with the live criteria proven on their output.
 - **Q2** — When does the flag become the default? Not before AC6 and AC7 and the §6 live numbers.
   Defender runs are unscored, so the case there rests on traces, not scores.
 - **Q3** — Spend. Arm sizes come from §6's K, so the run count is known only after Phase 0a. The
-  user runs every arm on their machine.
+  arms run in the test environment (§4.4, F7).
 - **Q4** — Is a third arm with no guidance at all worth its runs? It would show what today's overlay
   itself buys, but it does not change this PRD's decision.
 - **Q5** — ~~Do zero rows come from guessed values?~~ Answered by the pilot: 0 of 73. A value-lookup
@@ -966,7 +973,7 @@ A rejected query comes back with the engine's own message. Read it: "Failed to r
 
 ## Appendix B — Running the benchmark
 
-**Run on the user's machine,** which has Docker and a `.env` with a provider key. Keep `.env`
+**Run in the test environment** (F7), which has Docker and the read-only secrets. Keep `.env`
 identical across arms: the provider, model, thinking level and limits must not change.
 
 **1. Pilot and pre-registration (Phase 0a).**
