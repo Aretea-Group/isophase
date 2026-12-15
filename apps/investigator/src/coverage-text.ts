@@ -24,3 +24,56 @@ export const COVERAGE_PROMPT = Object.freeze({
     "This alert is older than this source's <days>-day retention; its telemetry may already have expired.",
   defenderRetentionDays: DEFENDER_RETENTION_DAYS,
 });
+
+function fill(template: string, values: Readonly<Record<string, string | number>>): string {
+  return template.replaceAll(/<([a-z]+)>/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
+/**
+ * The `<table_coverage>` lines for one source, each omitted when it has nothing to say (D11, D21).
+ * An empty array means the block itself is omitted.
+ */
+export function coverageLines(facts: {
+  inaccessible: readonly string[];
+  empty: number;
+  /** The threshold the empty count was measured against, when the age prune applied. */
+  pruneAfter?: string;
+  /** The source's retention in days, when the alert predates it (D21). */
+  retentionNoticeDays?: number;
+}): string[] {
+  const lines: string[] = [];
+  if (facts.inaccessible.length > 0) {
+    lines.push(fill(COVERAGE_PROMPT.inaccessible, { tables: facts.inaccessible.join(", ") }));
+  }
+  if (facts.empty > 0) {
+    lines.push(
+      facts.pruneAfter === undefined
+        ? fill(COVERAGE_PROMPT.empty, { count: facts.empty })
+        : fill(COVERAGE_PROMPT.emptyAfter, { count: facts.empty, duration: facts.pruneAfter }),
+    );
+  }
+  if (facts.retentionNoticeDays !== undefined) {
+    lines.push(fill(COVERAGE_PROMPT.retentionNotice, { days: facts.retentionNoticeDays }));
+  }
+  return lines;
+}
+
+/** The whole block, or nothing. */
+export function coverageBlock(source: string, lines: readonly string[]): string | undefined {
+  if (lines.length === 0) return undefined;
+  return fill(COVERAGE_PROMPT.block, { source, lines: lines.join("\n") });
+}
+
+/** `get_security_schema`'s line for a table that is not `available` (D11). */
+export function schemaStateLine(
+  table: string,
+  state: "empty" | "inaccessible",
+  pruneAfter?: string,
+): string {
+  if (state === "inaccessible") return fill(COVERAGE_PROMPT.schemaInaccessible, { table });
+  return pruneAfter === undefined
+    ? fill(COVERAGE_PROMPT.schemaEmpty, { table })
+    : fill(COVERAGE_PROMPT.schemaEmptyAfter, { table, duration: pruneAfter });
+}

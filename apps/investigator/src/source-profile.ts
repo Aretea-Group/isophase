@@ -1,6 +1,7 @@
 import {
   createSecurityClient,
   DEFAULT_DEFENDER_QUERY_MAX_ROWS,
+  DEFENDER_RETENTION_DAYS,
   securitySourceTarget,
   type SecurityDataSource,
   type SecuritySourceConfig,
@@ -32,6 +33,11 @@ export interface SecuritySourceProfile {
   readonly skills: readonly SkillRef[];
   /** The tools whose first use of this source loads its skills (D3). */
   readonly skillActivationTools: readonly string[];
+  /**
+   * The source's data retention in days, when it is a known constant (PRD-13 D21). Feeds the
+   * retention notice only; the constant itself is hashed with the coverage wording (D6).
+   */
+  readonly retentionDays?: number;
 }
 
 export interface SecuritySourceBundle {
@@ -114,6 +120,7 @@ export function createDefenderSourceBundle(config: SecuritySourceConfig): Securi
       renderSkill(SKILLS.defenderQuery, { maxRows: queryMaxRows }),
     ]),
     skillActivationTools: SKILL_ACTIVATION_TOOLS,
+    retentionDays: DEFENDER_RETENTION_DAYS,
   });
 
   return Object.freeze({ client: createSecurityClient(config), profile });

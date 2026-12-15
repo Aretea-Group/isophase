@@ -6,12 +6,21 @@ import {
   SecurityAlert,
   SecuritySchema,
   externalAccessRefusal,
+  isoDurationMs,
   usesExternalAccess,
   type CorpusIdentity,
+  type SourceCoverage,
+  type TableCoverageState,
 } from "@soc/contracts";
 import { z } from "zod";
 
 import type { SecurityDataSource } from "./client.ts";
+import {
+  COVERAGE_FAILURE_BACKOFF_MS,
+  EMPTY_CHECK_TTL_MS,
+  INVENTORY_TTL_MS,
+  TtlCache,
+} from "./coverage-cache.ts";
 import { SentinelApiError, type SentinelApiErrorCode } from "./errors.ts";
 import {
   findingsMarker,
@@ -19,7 +28,7 @@ import {
   type PublishOutcome,
   type PublishTarget,
 } from "./publisher.ts";
-import { applyRowCap, isControlCommand, withRowCap } from "./query-text.ts";
+import { applyRowCap, isControlCommand, KUSTO_IDENTIFIER, withRowCap } from "./query-text.ts";
 
 /**
  * Microsoft Defender XDR through the Microsoft Graph security API (PRD-8, ADR 011).
@@ -149,6 +158,36 @@ function schemaQuery(tables: readonly string[]): string {
     .map((table) => `(${table} | getschema | extend SourceTable = "${table}")`)
     .join(", ");
   return `union isfuzzy=true ${legs} | project SourceTable, ColumnName, ColumnType, ColumnOrdinal`;
+}
+
+/**
+ * One leg per table, each answering with a row whether or not the table holds anything
+ * (PRD-13 §4.1 D8): `T | take 1 | count | extend Table = "T"`. A missing leg — dropped by `isfuzzy`
+ * — leaves its table `available`; only a leg reporting 0 makes it `empty`.
+ *
+ * With no threshold the leg is unfiltered: "empty" means no rows at all, which under advanced
+ * hunting's 30-day retention is every row the agent could reach, and needs no time column (§12 A1).
+ * With an operator's threshold, tables that have a `Timestamp` column are filtered to rows newer
+ * than it, capped at the retention; tables without one keep the unfiltered leg and are never pruned
+ * by age (D10).
+ *
+ * Only table names from the tenant's own `getschema` answer are interpolated, each checked against
+ * the Kusto identifier pattern by the caller.
+ */
+function emptyCheckQuery(
+  tables: readonly { name: string; hasTimestamp: boolean }[],
+  windowSeconds: number | undefined,
+): string {
+  const legs = tables
+    .map(({ name, hasTimestamp }) => {
+      const filter =
+        windowSeconds !== undefined && hasTimestamp
+          ? ` | where Timestamp > ago(${windowSeconds}s)`
+          : "";
+      return `(${name}${filter} | take 1 | count | extend Table = "${name}")`;
+    })
+    .join(", ");
+  return `union isfuzzy=true ${legs} | project Table, Count`;
 }
 
 /**
@@ -355,6 +394,16 @@ export class DefenderClient implements SecurityDataSource, FindingsPublisher {
   #token: { value: string; expiresAt: number } | undefined;
   #tokenRequest: Promise<string> | undefined;
 
+  /**
+   * The `getschema` union, cached as one response so the tables, their columns and what is
+   * inaccessible always come from the same answer (PRD-13 D12). It used to be re-fetched per alert.
+   */
+  readonly #inventory = new TtlCache<SecuritySchema>({ ttlMs: INVENTORY_TTL_MS });
+  readonly #emptyCheck = new TtlCache<ReadonlySet<string>>({
+    ttlMs: EMPTY_CHECK_TTL_MS,
+    failureBackoffMs: COVERAGE_FAILURE_BACKOFF_MS,
+  });
+
   constructor(options: DefenderClientOptions) {
     this.#credential = options.credential;
     this.#workspaceId = options.workspaceId;
@@ -440,6 +489,10 @@ export class DefenderClient implements SecurityDataSource, FindingsPublisher {
    * happen to arrive in — `union` gives no ordering guarantee across its legs.
    */
   async getSchema(): Promise<SecuritySchema> {
+    return this.#inventory.get("", () => this.#loadSchema());
+  }
+
+  async #loadSchema(): Promise<SecuritySchema> {
     const results = await this.#hunt(schemaQuery(ADVANCED_HUNTING_TABLES));
 
     const byTable = new Map<string, { name: string; type: string; ordinal: number }[]>();
@@ -502,6 +555,51 @@ export class DefenderClient implements SecurityDataSource, FindingsPublisher {
 
     const table = QueryTable.parse({ name: "PrimaryResult", columns, rows });
     return QueryResponse.parse(applyRowCap([table], this.#queryMaxRows));
+  }
+
+  /**
+   * Which candidate tables this tenant can query, and which of those hold anything (PRD-13 D7, D8).
+   *
+   * `inaccessible` is every candidate the `getschema` union did not resolve — a missing table and an
+   * unlicensed one are indistinguishable here, so both read "not queryable in this tenant". `empty`
+   * comes from one `isfuzzy` union of `take 1 | count` legs, cached for an hour per threshold, and a
+   * failure is not re-issued for five minutes. Nothing else is inferred: a table whose leg is missing
+   * stays `available` (D9).
+   */
+  async getCoverage(pruneAfter?: string): Promise<SourceCoverage> {
+    const schema = await this.getSchema();
+    const resolved = new Set(schema.tables.map((table) => table.name));
+    const thresholdMs = pruneAfter === undefined ? undefined : isoDurationMs(pruneAfter);
+    if (pruneAfter !== undefined && thresholdMs === undefined) {
+      throw new Error(
+        `Coverage threshold must be an ISO 8601 duration such as P90D; got "${pruneAfter}".`,
+      );
+    }
+    const windowSeconds =
+      thresholdMs === undefined
+        ? undefined
+        : Math.floor(Math.min(thresholdMs, DEFENDER_RETENTION_DAYS * 86_400_000) / 1000);
+    const legs = schema.tables
+      .filter((table) => KUSTO_IDENTIFIER.test(table.name))
+      .map((table) => ({
+        name: table.name,
+        hasTimestamp: table.columns.some((column) => column.name === "Timestamp"),
+      }));
+    const empty = await this.#emptyCheck.get(pruneAfter ?? "", async () => {
+      const results = await this.#hunt(emptyCheckQuery(legs, windowSeconds));
+      return new Set(
+        results.results.flatMap((row) =>
+          typeof row["Table"] === "string" && row["Count"] === 0 ? [row["Table"]] : [],
+        ),
+      );
+    });
+
+    const tables: Record<string, TableCoverageState> = {};
+    for (const candidate of ADVANCED_HUNTING_TABLES) {
+      if (!resolved.has(candidate)) tables[candidate] = "inaccessible";
+    }
+    for (const name of resolved) tables[name] = empty.has(name) ? "empty" : "available";
+    return { tables };
   }
 
   /**

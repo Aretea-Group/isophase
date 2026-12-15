@@ -240,6 +240,13 @@ source-native evidence, the available table names, and the tools. The full schem
 and held by the harness; only table names enter model context, because 22 tables and 1,168 columns
 would spend the window before the agent knows what matters (ADR 005 §4).
 
+**Amended by ADR 016 §4–§5:** behind `INVESTIGATOR_SCHEMA_COVERAGE` (off by default), a source
+whose connector implements the optional `getCoverage` lists only the tables that hold data, names
+the ones this tenant cannot query and counts the empty ones in a `<table_coverage>` block. "Empty"
+means no rows at all unless the operator sets `INVESTIGATOR_SCHEMA_PRUNE_AFTER`. The connector
+writes its own fixed queries; the harness never assembles KQL, and anything coverage could not
+prove stays listed. With the flag off, turn 0 is byte-identical to before.
+
 ## 14. Implementation Order
 
 Phases 1–13 are delivered. Status lives in [`docs/README.md`](./docs/README.md); what each phase

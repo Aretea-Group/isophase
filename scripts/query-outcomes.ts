@@ -273,7 +273,7 @@ export function minimumDetectableEffect(sd: number, informative: number): number
 export async function loadTraces(directory: string): Promise<TracedInvestigation[]> {
   const entries = await readdir(directory, { recursive: true, withFileTypes: true });
   const files = entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
+    .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".jsonl"))
     .map((entry) => join(entry.parentPath, entry.name))
     .toSorted();
   return Promise.all(
@@ -432,7 +432,7 @@ function unresolvedNameOf(message: string): string {
 export async function loadReplays(directory: string): Promise<RepairReplay[]> {
   const entries = await readdir(directory, { recursive: true, withFileTypes: true });
   const files = entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
+    .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".jsonl"))
     .map((entry) => join(entry.parentPath, entry.name))
     .toSorted();
   const replays = await Promise.all(

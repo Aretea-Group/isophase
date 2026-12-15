@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@earendil-works/pi-ai";
 import type { SchemaTable } from "@soc/contracts";
 
+import { schemaStateLine } from "../coverage-text.ts";
 import { unknownTableMessage } from "./repairs.ts";
 import { resolveToolSource, sourceParameter, type SecurityToolSources } from "./source-routing.ts";
 
@@ -48,7 +49,12 @@ export function createGetSecuritySchemaTool(
     execute: async (_toolCallId, params) => {
       const { id, source } = resolveToolSource(sources, params.source, GET_SECURITY_SCHEMA.name);
       const { tables } = source;
-      const unknown = params.tables.filter((name) => !tables.has(name));
+      const states = source.coverage?.states;
+      // With coverage applied, a name turn 0 printed as not queryable is answered as such, rather
+      // than with the unknown-table error (PRD-13 D8).
+      const unknown = params.tables.filter(
+        (name) => !tables.has(name) && states?.get(name) !== "inaccessible",
+      );
       if (unknown.length > 0) {
         // The closest few names turn a typo into a one-turn correction. The whole inventory did
         // too, at 833 names on a live workspace — which is a turn-0-sized block spent on a typo.
@@ -58,19 +64,22 @@ export function createGetSecuritySchemaTool(
       // Names and types are the whole schema contract. Repeating JSON object keys for every column
       // adds thousands of characters without adding information, so render the same facts in
       // compact table(column:type) form.
-      const requested = params.tables.map((name) => {
+      const requested = params.tables.flatMap((name) => {
         const table = tables.get(name);
-        // The unknown-name branch above already proved this, but Map.get cannot carry that proof.
-        if (table === undefined) throw new Error(`Unknown table: ${name}`);
-        return table;
+        return table === undefined ? [] : [table];
       });
+      const stateLines = params.tables.flatMap((name) => {
+        const state = states?.get(name);
+        return state === "empty" || state === "inaccessible"
+          ? [schemaStateLine(name, state, source.coverage?.pruneAfter)]
+          : [];
+      });
+      const described =
+        requested.length === 0
+          ? []
+          : [`Only listed columns exist.\n${requested.map(renderTable).join("\n")}`];
       return {
-        content: [
-          {
-            type: "text",
-            text: `Only listed columns exist.\n${requested.map(renderTable).join("\n")}`,
-          },
-        ],
+        content: [{ type: "text", text: [...described, ...stateLines].join("\n") }],
         details: { source: id, tables: params.tables },
       };
     },

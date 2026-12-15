@@ -285,9 +285,10 @@ effect-size threshold is set.
   - `available`: anything not proven `empty` or `inaccessible`.
   - `empty`: by default, no rows at all anywhere the agent could reach. With D10's threshold set,
     no rows newer than the threshold. Per source:
-    - **Defender:** one leg per table that reports `count` of `take 1`, filtered to
+    - **Defender:** one leg per table that reports `count` of `take 1`, ~~filtered to
       `min(threshold, 30 d)`. Retention is a hard 30 days, so "no rows at all" means none in
-      30 days.
+      30 days.~~ → 2026-12-15, §12 A1: unfiltered by default; filtered to `min(threshold, 30 d)`
+      only when a threshold is set, and only on tables with a `Timestamp` column.
     - **Azure:** a table is a *candidate* when `Usage` has no record of it newer than the cutoff.
       The cutoff is the threshold when one is set, and otherwise the whole span `Usage` covers.
       **`Usage` alone never prunes a table.** Every candidate is confirmed directly:
@@ -548,7 +549,7 @@ effect-size threshold is set.
 | Connector | Inventory | Inaccessible | Empty |
 |---|---|---|---|
 | Azure | `/metadata` (already called) | `permissions` deny list (F4) | `Usage` by `DataType` for candidates, confirmed by batched time-unbounded `take 1` legs when F3 requires it; with a threshold, `max(timespanColumn)` per candidate |
-| Defender | the existing `getschema` union | candidates minus resolved | one `isfuzzy` union of `take 1` legs over `min(threshold, 30 d)` |
+| Defender | the existing `getschema` union | candidates minus resolved | one `isfuzzy` union of `take 1` legs ~~over `min(threshold, 30 d)`~~ → unfiltered, or over `min(threshold, 30 d)` with a threshold (§12 A1) |
 | Mock Sentinel | `/schema` | none | new `GET /coverage[?pruneAfter=]` |
 
 Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the public contract in
@@ -588,10 +589,16 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
 - **F4 — The Azure `/metadata` response carries a per-table `timespanColumn` and a `permissions`
   deny list,** today discarded at `azure.ts:41-55`. *Unverified* — AC6 depends on it. Phase 0b.
 - **F5 — Defender silently drops unresolvable legs inside `union isfuzzy=true`.** *Verified*
-  through PRD-8's live probe and `getSchema` in production since then.
+  through PRD-8's live probe and `getSchema` in production since then. Measured again 2026-12-15:
+  the 41-leg union resolved 35 tables and dropped 6 without failing.
 - **F6 — Defender coverage fits the quota.** A union of up to 41 legs (`ADVANCED_HUNTING_TABLES`,
   `defender.ts:83-125`), once per hour, fits the tenant CPU quota without throttling a watch
   loop. *Unverified* — AC7 depends on it. Phase 0b.
+  **Measured 2026-12-15, Phase 0b's Defender half, one tenant:** the 41-leg `getschema` union
+  answered in 4.6 s and 3.6 s, the 41-leg `take 1 | count` union in 8.9 s and 6.7 s, all HTTP 200
+  with no throttling; Graph returned no quota headers, so the remaining allowance cannot be read
+  from a response. Inside D13's 20-second budget on this tenant; whether an hourly cadence
+  throttles a busy tenant's watch loop is still unmeasured (AC7).
   `docs/research-defender-api.md` (45 calls/min, 3 min, 50 MB) and Microsoft's current pages
   (10 min, 64 MB) disagree on the limits.
 
@@ -707,6 +714,23 @@ Defender tenant, with the live criteria proven on their output.
 - turn-0 table-block tokens, against a baseline of 4,751 for both sources;
 - failed and zero-row queries against `empty` or `inaccessible` tables, per investigation.
 
+**Recorded in Phase 0a (2026-12-15)** — `scripts/query-outcomes.ts` over 60 of the 64 pilot traces
+found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
+- **Totals:** 687 `query_security_data` calls, 100 failed (14.6%), 1.67 failed per investigation.
+  By class: `no_time_column` 35, `unknown_column` 29, `wildcard_argument` 27, `reserved_word` 4,
+  `tool_argument` 4, `unknown_table` 1, `syntax` 0, `other` 0 — §1's counts except 6 time-column
+  failures, consistent with the missing traces. On the 46 captured cases
+  (`.data/fixtures/query-errors.json`, 106 occurrences) the classifier reproduces D18's pilot
+  column exactly.
+- **G7 baseline:** 22 failing turns (0.37 per investigation), 4 abandoned; the follow-up succeeded
+  in 17 of 18 (94%). Per alert over 13 alerts with a follow-up: SD 0.139. At the minimum of 8
+  informative alerts the smallest detectable mean difference is about 0.17 (normal approximation,
+  α 0.05 one-sided, 80% power) — larger than the 0.06 left below 100%, so G7's test is expected
+  to read *inconclusive* on a pilot-like bench, which G7's pre-registered rules treat as "ship as
+  low-risk".
+- **AC22 on the pilot traces:** the same 9 replayable cases as Phase 1's local run (no lab case has
+  a later successful query on the same table with its schema in the same trace).
+
 **Recorded at Phase 1 exit (2026-12-15).**
 - **Prompt hash** (`computePromptHash()`, keyed by the real source ids, as an artifact records it):
   Sentinel alone `5dfa16de57e6`, Defender alone `ce5d4ed35655`, Sentinel with Defender
@@ -720,6 +744,13 @@ Defender tenant, with the live criteria proven on their output.
   7 the model's next query dropped the column rather than replacing it. To be re-run on the pilot
   traces when they are under `.data/`.
 
+**Recorded at Phase 2 exit (2026-12-15).**
+- **Unchanged from Phase 1, as AC10 requires:** prompt hash `5dfa16de57e6` (Sentinel alone) and
+  the flag-off condition key `a34536` of a scripted Mock Sentinel run.
+- **Built for Mock Sentinel and Defender. Azure reports `unsupported`** — today's behaviour — until
+  Phase 0b's Azure half verifies F3 and F4, which its design rests on. None of Phase 2's criteria
+  needs it; AC6 and AC12 do.
+
 ## 7. Observability
 
 - **Trace.** With `INVESTIGATOR_TRACE=true`, the trace records each coverage call's duration,
@@ -732,7 +763,7 @@ Defender tenant, with the live criteria proven on their output.
 - [x] `apps/investigator/src/query-instructions.ts` and `test/query-instructions.test.ts` deleted
 - [x] `SecuritySourceProfile.queryGuidance` removed; no reader left
 - [x] `pendingGuidance`/`injectedGuidance` gone from `harness.ts`
-- [ ] Azure metadata cache has a lifetime; no other never-expiring schema cache remains (AC13)
+- [x] Azure metadata cache has a lifetime; no other never-expiring schema cache remains (AC13)
 
 ## 9. Acceptance criteria
 
@@ -762,11 +793,12 @@ Defender tenant, with the live criteria proven on their output.
 
       _(test: unit)_
       _(evidence: scripts/skill-leak.test.ts:84–136 · bun test scripts/skill-leak.test.ts · 2026-12-15)_
-- [ ] **AC5** — Given the Kusto Emulator loaded with lab data plus one empty table created by the
+- [x] **AC5** — Given the Kusto Emulator loaded with lab data plus one empty table created by the
       test, When Mock Sentinel's coverage is requested with no threshold, Then the empty table is
       `empty`, every lab table is `available`, and `_CorpusManifest` appears nowhere. And Given a
       threshold shorter than a lab table's age, Then that table is `empty`. A lab table with no
       `datetime` column stays `available`. _(test: integration, Kusto Emulator)_
+      _(evidence: apps/mock-sentinel/test/integration/coverage.test.ts:54–89 · bun test apps/mock-sentinel/test/integration/coverage.test.ts, Kusto Emulator · 2026-12-15)_
 - [ ] **AC6** — Given the live Azure workspace with the flag on, When one alert is investigated,
       Then:
       - turn 0's `<available_tables>` holds every table Phase 0b proved to hold rows, at any age;
@@ -784,14 +816,16 @@ Defender tenant, with the live criteria proven on their output.
       - two investigations inside an hour issue one inventory call between them.
 
       _(test: live, Defender tenant)_
-- [ ] **AC8** — Given Mock Sentinel answering `/coverage` with 503 or timing out past the budget,
+- [x] **AC8** — Given Mock Sentinel answering `/coverage` with 503 or timing out past the budget,
       When an investigation starts with the flag on, Then it proceeds with today's full table list,
       completes, and the artifact records `outcome: "failed"`.
       _(test: integration, real Mock Sentinel with the route forced to fail)_
-- [ ] **AC9** — Given a watch loop over Mock Sentinel investigating two alerts within an hour, When
+      _(evidence: scripts/coverage-lab.test.ts:170 · bun test scripts/coverage-lab.test.ts, Kusto Emulator · 2026-12-15)_
+- [x] **AC9** — Given a watch loop over Mock Sentinel investigating two alerts within an hour, When
       the second investigation starts, Then no coverage or schema request reaches Mock Sentinel.
       _(test: integration, Kusto Emulator)_ Expiry is AC13's job.
-- [ ] **AC10** — Given the flag off, When an investigation runs, Then:
+      _(evidence: scripts/coverage-lab.test.ts:203 · bun test scripts/coverage-lab.test.ts, Kusto Emulator · 2026-12-15)_
+- [x] **AC10** — Given the flag off, When an investigation runs, Then:
       - turn 0 and successful `get_security_schema` output are byte-identical to a golden captured
         from the pre-PRD commit;
       - at Phase 2 exit, `computePromptHash()` and a flag-off `conditionOf` equal the values
@@ -803,6 +837,7 @@ Defender tenant, with the live criteria proven on their output.
       - a flag-on draw with outcome `failed` is counted but left out of its cell's scores.
 
       _(test: unit)_
+      _(evidence: scripts/coverage-condition.test.ts:133–258, golden captured from main fbcacac · bun test scripts/coverage-condition.test.ts · 2026-12-15)_
 - [x] **AC11** — Given an unknown table name, When `get_security_schema` is called, Then the error
       lists at most five names, closest first, and never the full inventory. _(test: unit)_
       _(evidence: apps/investigator/test/repairs.test.ts:63–77 · bun test apps/investigator/test/repairs.test.ts · 2026-12-15)_
@@ -811,7 +846,7 @@ Defender tenant, with the live criteria proven on their output.
       the "no rows newer than P30D" line, though the default run lists it. And Given an alert older
       than 30 days, Then the age prune is skipped and that table is listed.
       _(test: live, Azure workspace)_
-- [ ] **AC13** — Given a connector with cached coverage, When the clock (bun:test `setSystemTime`)
+- [x] **AC13** — Given a connector with cached coverage, When the clock (bun:test `setSystemTime`)
       passes each lifetime, Then:
       - the next request refetches;
       - a failed fetch is served neither from cache nor re-issued until its 5-minute backoff ends;
@@ -821,6 +856,7 @@ Defender tenant, with the live criteria proven on their output.
         reporting 0 makes it `empty`.
 
       _(test: unit)_
+      _(evidence: packages/sentinel-client/test/coverage.test.ts:82–241 · bun test packages/sentinel-client/test/coverage.test.ts · 2026-12-15)_
 - [x] **AC14** — Given the Kusto Emulator, When each engine claim the skills or D8 rely on is
       executed, Then it holds:
       - `first` used as an alias is rejected while `FirstSeen` is accepted;
@@ -832,7 +868,7 @@ Defender tenant, with the live criteria proven on their output.
 
       _(test: integration, Kusto Emulator)_
       _(evidence: packages/sentinel-client/test/integration/engine-claims.test.ts:33–69 · bun test packages/sentinel-client/test/integration/engine-claims.test.ts, Kusto Emulator via Mock Sentinel · 2026-12-15)_
-- [ ] **AC15** — Given a real Pi `Agent`, a scripted model, and a fixture source whose `getCoverage`
+- [x] **AC15** — Given a real Pi `Agent`, a scripted model, and a fixture source whose `getCoverage`
       returns scripted states, When an investigation starts with the flag on, Then:
       - turn 0 matches exact expected bytes for each case: both coverage lines; each line alone;
         neither, with the block omitted; and the threshold wording;
@@ -844,14 +880,16 @@ Defender tenant, with the live criteria proven on their output.
       - an analyst premise containing `<table_coverage>` reaches the model stripped.
 
       _(test: integration, real Pi `Agent`, mocks the model stream and the source)_
-- [ ] **AC16** — Given Mock Sentinel's `/coverage` delayed past the 20-second budget, When two
+      _(evidence: apps/investigator/test/coverage.test.ts:151–290 · bun test apps/investigator/test/coverage.test.ts · 2026-12-15)_
+- [x] **AC16** — Given Mock Sentinel's `/coverage` delayed past the 20-second budget, When two
       investigations start in sequence, Then:
       - the first proceeds with `outcome: "failed"`;
       - the second records `applied`;
       - Mock Sentinel saw one coverage call between them.
 
       _(test: integration, real Mock Sentinel with the route delayed)_
-- [ ] **AC17** — Given the captured error cases in `.data/fixtures/query-errors.json`, Then:
+      _(evidence: scripts/coverage-lab.test.ts:219 · bun test scripts/coverage-lab.test.ts, Kusto Emulator · 2026-12-15)_
+- [x] **AC17** — Given the captured error cases in `.data/fixtures/query-errors.json`, Then:
       - it holds 46 cases, 106 occurrences, from Graph, the Kusto Emulator and the harness;
       - it stays outside version control under `.data/`, and the suite `skipIf`s itself when the
         file is absent, as the integration suites do.
@@ -868,6 +906,7 @@ Defender tenant, with the live criteria proven on their output.
         the same run's trace.
 
       _(test: integration, Kusto Emulator plus captured traces)_
+      _(evidence: scripts/query-outcomes.test.ts — captured cases and the emulator run, plus apps/investigator/test/query-outcomes.test.ts · bun test scripts/query-outcomes.test.ts apps/investigator/test/query-outcomes.test.ts, Kusto Emulator · 2026-12-15)_
 - [ ] **AC18** — Given arms A and B run per D19 at the pre-registered K, When the comparison runs,
       Then:
       - the G7 verdict on the Defender bench is computed by the pre-registered rules: significant,
@@ -913,10 +952,11 @@ Defender tenant, with the live criteria proven on their output.
       The rank distribution and the share of cases with a pairing are recorded in §6.
       _(test: unit, over captured local data; skipped when absent)_
       _(evidence: scripts/query-outcomes.test.ts:364–398, 9 local cases under .data/ · bun test scripts/query-outcomes.test.ts · 2026-12-15)_
-- [ ] **AC23** — Given a scripted source with 30-day retention and an alert 40 days old, When an
+- [x] **AC23** — Given a scripted source with 30-day retention and an alert 40 days old, When an
       investigation starts with coverage on, Then turn 0 carries D21's notice and the result
       records `retentionNotice: true`. And Given an alert 10 days old, Then there is no notice.
       _(test: integration, real Pi `Agent`, mocks the model stream and the source)_
+      _(evidence: apps/investigator/test/coverage.test.ts:313–343 · bun test apps/investigator/test/coverage.test.ts · 2026-12-15)_
 - [ ] **AC24** — Given Defender alerts older than 30 days, run with the flag off and on at the
       pre-registered K, When compared, Then zero-row queries per investigation are reported for both
       arms, with the D19 test result. It is reported, not gated: the notice is meant to cut the
@@ -1088,3 +1128,14 @@ bun run evaluate --runs bench/A/lab && bun run evaluate --runs bench/B/lab
 
 The Defender alerts must still be inside the 30-day window when arm B runs. If one has aged out,
 it is dropped from both arms, and the drop is recorded in §6.
+
+## 12. Amendments
+
+- **A1 — 2026-12-15 — the default empty check uses no time column.** Asked for in chat: "Make sure
+  to don't do overfitting. This should work on any kind of defender or sentinel workspace. So just
+  because it doesn't work on my side doesn't mean it shouldn't work on others, right? Because my
+  data could look different to others, so pruning by timestamp is maybe not the right approach."
+  With no threshold set, every source's `take 1 | count` leg is unfiltered, so "empty" means no
+  rows at all and nothing depends on a table having a time column. Age pruning stays opt-in behind
+  `INVESTIGATOR_SCHEMA_PRUNE_AFTER` (D10). Falsifies D8's Defender bullet and the Defender row of
+  §4.3's coverage table — both struck through in place.

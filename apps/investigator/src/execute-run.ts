@@ -5,6 +5,7 @@ import { type FindingsPublisher, LocalFindingsPublisher } from "@soc/sentinel-cl
 import type { WebSearchClient } from "./clients/brave.ts";
 import type { WebFetchClient } from "./clients/fetch.ts";
 import type { InvestigationResult, InvestigationRun, RunCorpusIdentity } from "./contracts/run.ts";
+import type { SchemaCoverageSettings } from "./coverage.ts";
 import { InvestigationSupervisorError } from "./errors.ts";
 import { InvestigationHarness } from "./harness.ts";
 import { DEFAULT_INSTRUCTIONS } from "./instructions.ts";
@@ -42,6 +43,8 @@ export interface InvestigatorConfig {
   alertWindow?: string;
   /** Connector-side query row cap, when the selected source exposes one (PRD-8 D15). */
   queryMaxRows?: number;
+  /** Schema coverage settings (PRD-13 D14). Absent means off. */
+  schemaCoverage?: SchemaCoverageSettings;
   webSearchConfigured: boolean;
   runsDir: string;
   trace: boolean;
@@ -190,7 +193,10 @@ export async function executeRun(
         ...(config.queryMaxRows === undefined ? {} : { queryMaxRows: config.queryMaxRows }),
         // PRD-13 Phase 1 records the axis before Phase 2 can turn it on, so the flag-off condition
         // key does not move when coverage lands (D16, AC10).
-        schemaCoverage: false,
+        schemaCoverage: config.schemaCoverage?.enabled === true,
+        ...(config.schemaCoverage?.pruneAfter === undefined
+          ? {}
+          : { schemaPruneAfter: config.schemaCoverage.pruneAfter }),
         source: {
           kind: primary.profile.kind,
           connector: primary.profile.connector,
@@ -341,6 +347,8 @@ export async function executeRun(
       maxTurns: config.maxTurns,
       timeoutMs: config.timeoutMs,
       resultMaxChars: config.resultMaxChars,
+      ...(config.schemaCoverage === undefined ? {} : { schemaCoverage: config.schemaCoverage }),
+      log,
     });
 
     alerts =

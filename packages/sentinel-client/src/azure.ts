@@ -11,6 +11,7 @@ import {
 import { z } from "zod";
 
 import type { SecurityDataSource } from "./client.ts";
+import { INVENTORY_TTL_MS, TtlCache } from "./coverage-cache.ts";
 import { SentinelApiError, type SentinelApiErrorCode } from "./errors.ts";
 import { applyRowCap, isControlCommand, withRowCap } from "./query-text.ts";
 
@@ -229,8 +230,9 @@ export class AzureSentinelClient implements SecurityDataSource {
 
   #token: { value: string; expiresAt: number } | undefined;
   #tokenRequest: Promise<string> | undefined;
-  #metadata: Metadata | undefined;
-  #metadataRequest: Promise<Metadata> | undefined;
+  // The metadata never expired before PRD-13 (D12): a watch loop saw the tables of its first hour
+  // forever. It now lives as long as any other inventory.
+  readonly #metadata = new TtlCache<Metadata>({ ttlMs: INVENTORY_TTL_MS });
 
   constructor(options: AzureSentinelClientOptions) {
     this.#credential = options.credential;
@@ -350,10 +352,7 @@ export class AzureSentinelClient implements SecurityDataSource {
   }
 
   async #getMetadata(): Promise<Metadata> {
-    if (this.#metadata !== undefined) return this.#metadata;
-    if (this.#metadataRequest !== undefined) return this.#metadataRequest;
-
-    const request = (async (): Promise<Metadata> => {
+    return this.#metadata.get("", async () => {
       const payload = await this.#authenticatedRequest(
         "GET",
         `${azureWorkspaceUrl(this.#workspaceId)}/metadata`,
@@ -368,16 +367,8 @@ export class AzureSentinelClient implements SecurityDataSource {
           "Azure Monitor returned invalid workspace metadata.",
         );
       }
-      this.#metadata = parsed.data;
       return parsed.data;
-    })();
-    this.#metadataRequest = request;
-
-    try {
-      return await request;
-    } finally {
-      if (this.#metadataRequest === request) this.#metadataRequest = undefined;
-    }
+    });
   }
 
   async #accessToken(): Promise<string> {

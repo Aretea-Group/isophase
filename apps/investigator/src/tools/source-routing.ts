@@ -1,5 +1,5 @@
 import { StringEnum, Type } from "@earendil-works/pi-ai";
-import type { SchemaTable } from "@soc/contracts";
+import type { SchemaTable, TableCoverageState } from "@soc/contracts";
 import type { SecurityDataSource } from "@soc/sentinel-client";
 
 import type { SecuritySourceProfile } from "../source-profile.ts";
@@ -8,6 +8,11 @@ export interface SecurityToolSource {
   client: SecurityDataSource;
   profile: SecuritySourceProfile;
   tables: Map<string, SchemaTable>;
+  /**
+   * What schema coverage established for this source, when it was applied (PRD-13 D11). Absent
+   * with the flag off, or when coverage failed or is unsupported, so output is exactly as before.
+   */
+  coverage?: { states: ReadonlyMap<string, TableCoverageState>; pruneAfter?: string };
 }
 
 export interface SecurityToolSources {

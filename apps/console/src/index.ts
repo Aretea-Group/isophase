@@ -50,6 +50,12 @@ export function buildInvestigatorConfig(
     maxTurns: source.INVESTIGATOR_MAX_TURNS,
     timeoutMs: source.INVESTIGATOR_TIMEOUT_MS,
     resultMaxChars: source.INVESTIGATOR_RESULT_MAX_CHARS,
+    schemaCoverage: {
+      enabled: source.INVESTIGATOR_SCHEMA_COVERAGE,
+      ...(source.INVESTIGATOR_SCHEMA_PRUNE_AFTER === undefined
+        ? {}
+        : { pruneAfter: source.INVESTIGATOR_SCHEMA_PRUNE_AFTER }),
+    },
     ...(options.alertWindow === undefined ? {} : { alertWindow: options.alertWindow }),
     ...(options.queryMaxRows === undefined ? {} : { queryMaxRows: options.queryMaxRows }),
     webSearchConfigured: source.BRAVE_API_KEY !== undefined,

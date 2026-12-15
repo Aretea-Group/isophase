@@ -108,6 +108,11 @@ OPENAI_API_KEY=
 # INVESTIGATOR_MAX_TURNS=50
 # INVESTIGATOR_TIMEOUT_MS=1200000
 # INVESTIGATOR_RESULT_MAX_CHARS=40000
+# Schema coverage: turn 0 lists only tables that hold data, names the ones this tenant cannot
+# query and counts the empty ones. Off by default.
+# INVESTIGATOR_SCHEMA_COVERAGE=false
+# Also count a table as empty when it has no row newer than this ISO 8601 duration. Unset by default.
+# INVESTIGATOR_SCHEMA_PRUNE_AFTER=P90D
 
 # Optional web search for the agent. Without it, web_search fails if the agent reaches for it.
 # BRAVE_API_KEY=

@@ -13,6 +13,11 @@ import type { WebFetchClient } from "./clients/fetch.ts";
 import { buildInitialContext } from "./context.ts";
 import type { InvestigationSummary } from "./contracts/summary.ts";
 import {
+  coverageForSource,
+  type SchemaCoverageSettings,
+  type SourceCoverageRecord,
+} from "./coverage.ts";
+import {
   InvestigationAbortedError,
   InvestigationIncompleteError,
   InvestigationModelError,
@@ -93,6 +98,12 @@ export interface InvestigationMetrics {
    * `scripts/query-outcomes.ts` counts the same run the same way (AC17).
    */
   queryOutcomes: Record<QueryOutcomeClass, number>;
+  /**
+   * Per source, what schema coverage did for this investigation (PRD-13 D15). Counters, never a
+   * table name: `outcome` says whether turn 0 was pruned at all, which is what lets `evaluate` tell
+   * a failed draw from one that never had the flag.
+   */
+  schemaCoverage: Record<string, SourceCoverageRecord>;
 }
 
 export interface InvestigationHarnessOptions {
@@ -110,6 +121,8 @@ export interface InvestigationHarnessOptions {
   timeoutMs?: number;
   /** Character budget for a single query result (ADR 002, "result-size limits"). */
   resultMaxChars?: number;
+  /** Schema coverage at investigation start (PRD-13 G3). Off when absent. */
+  schemaCoverage?: SchemaCoverageSettings;
   log?: (message: string) => void;
 }
 
@@ -124,6 +137,7 @@ function collectMetrics(
   turns: number,
   toolCalls: Record<string, number>,
   queryOutcomes: Record<QueryOutcomeClass, number>,
+  schemaCoverage: Record<string, SourceCoverageRecord>,
 ): InvestigationMetrics {
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, costUsd: 0 };
   let servedModelId: string | undefined;
@@ -147,6 +161,7 @@ function collectMetrics(
     usage,
     ...(servedModelId === undefined ? {} : { servedModelId }),
     queryOutcomes,
+    schemaCoverage,
   };
 }
 
@@ -207,8 +222,45 @@ export class InvestigationHarness {
         return [id, bundle, new Map(schema.tables.map((table) => [table.name, table]))] as const;
       }),
     );
+    // Coverage per source, all at once (PRD-13 D12, D13). Each waits at most its budget; with the
+    // flag off it is a no-op that reports `off` and lists every table, exactly as before.
+    const coverage = await Promise.all(
+      loaded.map(([id, bundle, tables]) =>
+        coverageForSource({
+          client: bundle.client,
+          profile: bundle.profile,
+          sourceId: id,
+          tableNames: [...tables.keys()],
+          alert,
+          settings: this.#options.schemaCoverage,
+          ...(this.#options.log === undefined ? {} : { log: this.#options.log }),
+        }),
+      ),
+    );
+    const schemaCoverage = Object.fromEntries(
+      loaded
+        .map(([id], index) => [id, coverage[index]?.record] as const)
+        .flatMap(([id, record]) => (record === undefined ? [] : [[id, record] as const])),
+    );
     const toolSources = new Map(
-      loaded.map(([id, bundle, tables]) => [id, { ...bundle, tables }] as const),
+      loaded.map(([id, bundle, tables], index) => {
+        const view = coverage[index];
+        return [
+          id,
+          {
+            ...bundle,
+            tables,
+            ...(view?.states === undefined
+              ? {}
+              : {
+                  coverage: {
+                    states: view.states,
+                    ...(view.pruneAfter === undefined ? {} : { pruneAfter: view.pruneAfter }),
+                  },
+                }),
+          },
+        ] as const;
+      }),
     );
 
     let submission: InvestigationSummary | undefined;
@@ -367,11 +419,16 @@ export class InvestigationHarness {
         buildInitialContext(
           primary.profile,
           alert,
-          loaded.map(([id, bundle, tables]) => ({
-            id,
-            profile: bundle.profile,
-            tableNames: [...tables.keys()],
-          })),
+          loaded.map(([id, bundle, tables], index) => {
+            const view = coverage[index];
+            const entry: Parameters<typeof buildInitialContext>[2][number] = {
+              id,
+              profile: bundle.profile,
+              tableNames: view?.tableNames ?? [...tables.keys()],
+            };
+            if (view?.coverageBlock !== undefined) entry.coverageBlock = view.coverageBlock;
+            return entry;
+          }),
           options.analystContext,
         ),
       );
@@ -384,7 +441,9 @@ export class InvestigationHarness {
       // Inside the `finally`, so the ladder of throws below cannot skip it. The aggregate is
       // already in process — `agent.state` is public and assistant messages carry `usage` — so this
       // recovers a number the harness used to discard rather than reconstructing it from a JSONL.
-      options.onMetrics?.(collectMetrics(agent.state.messages, turns, toolCalls, queryOutcomes));
+      options.onMetrics?.(
+        collectMetrics(agent.state.messages, turns, toolCalls, queryOutcomes, schemaCoverage),
+      );
     }
 
     if (submission) return submission;

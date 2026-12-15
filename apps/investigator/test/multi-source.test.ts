@@ -5,7 +5,11 @@ import type { SecurityAlert } from "@soc/contracts";
 import { buildInitialContext } from "../src/context.ts";
 import { executeRun } from "../src/execute-run.ts";
 import { computePromptHash } from "../src/provenance.ts";
-import { createSentinelSourceBundle, type SecuritySourceSet } from "../src/source-profile.ts";
+import {
+  createSentinelSourceBundle,
+  type SecuritySourceBundle,
+  type SecuritySourceSet,
+} from "../src/source-profile.ts";
 import { createInvestigationTools } from "../src/tools/index.ts";
 import { FixtureSecuritySource, TEST_SOURCE_PROFILE, testSourceBundle } from "./fixtures/source.ts";
 
@@ -82,7 +86,7 @@ function twoSourceSet(primaryId: "alpha" | "beta"): {
   const beta = new SecondFixtureSource();
   const alphaBundle = testSourceBundle(alpha);
   const betaBundle = Object.freeze({ client: beta, profile: SECOND_PROFILE });
-  const sources = new Map([
+  const sources = new Map<string, SecuritySourceBundle>([
     ["alpha", alphaBundle],
     ["beta", betaBundle],
   ]);

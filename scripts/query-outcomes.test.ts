@@ -18,7 +18,10 @@ import {
 import { classifyQueryOutcome } from "../apps/investigator/src/query-outcomes.ts";
 import { createSentinelSourceBundle } from "../apps/investigator/src/source-profile.ts";
 import { createTracer } from "../apps/investigator/src/trace.ts";
-import type { SecurityDataSource } from "../packages/sentinel-client/src/index.ts";
+import {
+  SentinelApiClient,
+  type SecurityDataSource,
+} from "../packages/sentinel-client/src/index.ts";
 import {
   compareArms,
   countOutcomes,
@@ -268,27 +271,69 @@ describe("PRD-13 AC17 (unit) — the artifact and the trace count the same run t
  * PRD-13 AC17 over the pilot's captured cases. They stay outside version control under `.data/`,
  * so this suite skips itself when the file is absent, as the integration suites do.
  *
- * Expected shape: `{ "cases": [{ "query": string, "message": string, "class": string,
- * "occurrences": number }] }` — 46 cases, 106 occurrences, from Graph, the Kusto Emulator and the
- * harness.
+ * The file's shape: `{ "description", "cases": [{ "id", "class", "error", "query", "occurrences",
+ * "provenance": { "origin", "connector", … } }] }`. Its `class` labels are the capturer's proposals,
+ * not this classifier's, so the test checks D18's own pilot counts (PRD-13 §4.1 D18) instead.
  */
 const CAPTURED = join(import.meta.dir, "..", ".data", "fixtures", "query-errors.json");
 const captured = await Bun.file(CAPTURED).exists();
 if (!captured) console.info(`[query-outcomes] skipping AC17 captured cases: ${CAPTURED} is absent`);
 
+/** D18's pilot column: failure occurrences per class over the 46 captured cases. */
+const PILOT_COUNTS = {
+  no_time_column: 41,
+  unknown_column: 29,
+  unknown_table: 1,
+  wildcard_argument: 27,
+  reserved_word: 4,
+  tool_argument: 4,
+};
+
 describe.skipIf(!captured)("PRD-13 AC17 — the pilot's captured error cases", () => {
-  test("every captured case lands in its D18 class, and failures sum to 106", async () => {
-    const { cases } = (await Bun.file(CAPTURED).json()) as {
-      cases: { query: string; message: string; class: string; occurrences: number }[];
-    };
+  interface CapturedCase {
+    id: string;
+    error: string;
+    query: string | null;
+    occurrences: number;
+    provenance: { connector?: string };
+  }
+  const load = async () => ((await Bun.file(CAPTURED).json()) as { cases: CapturedCase[] }).cases;
+  const classify = (entry: CapturedCase) =>
+    classifyQueryOutcome({ query: entry.query ?? undefined, isError: true, text: entry.error });
+
+  test("46 cases and 106 occurrences land in D18's classes with the pilot's counts, and every one is a failure", async () => {
+    const cases = await load();
     expect(cases).toHaveLength(46);
-    const mismatched = cases.filter(
-      (entry) =>
-        classifyQueryOutcome({ query: entry.query, isError: true, text: entry.message }) !==
-        entry.class,
-    );
-    expect(mismatched).toEqual([]);
-    expect(cases.reduce((sum, entry) => sum + entry.occurrences, 0)).toBe(106);
+    const totals: Record<string, number> = {};
+    for (const entry of cases) {
+      const outcome = classify(entry);
+      totals[outcome] = (totals[outcome] ?? 0) + entry.occurrences;
+    }
+    expect(totals).toEqual(PILOT_COUNTS);
+    expect(Object.values(totals).reduce((sum, count) => sum + count, 0)).toBe(106);
+  });
+
+  test("each connector's message format classifies without falling to `other` or `syntax`", async () => {
+    const cases = await load();
+    const connectors = new Set(cases.map((entry) => entry.provenance.connector ?? "harness"));
+    expect(connectors.size).toBeGreaterThan(1);
+    const unclassified = cases
+      .filter((entry) => ["other", "syntax"].includes(classify(entry)))
+      .map((entry) => entry.id);
+    expect(unclassified).toEqual([]);
+  });
+
+  test("a `Columns of` suffix changes no case's class", async () => {
+    for (const entry of await load()) {
+      expect({
+        id: entry.id,
+        outcome: classifyQueryOutcome({
+          query: entry.query ?? undefined,
+          isError: true,
+          text: `${entry.error}\n\nColumns of T: A, B`,
+        }),
+      }).toEqual({ id: entry.id, outcome: classify(entry) });
+    }
   });
 });
 
@@ -397,5 +442,93 @@ if (localReplays.length === 0) {
 describe.skipIf(localReplays.length === 0)("PRD-13 AC22 — the captured local cases", () => {
   test("every case keeps the engine message byte for byte and appends every real column", () => {
     expect(localReplays.filter((replay) => !replay.preserved || !replay.complete)).toEqual([]);
+  });
+});
+
+/**
+ * AC17's last clause over a fresh emulator run: the lab's real engine messages and results, the
+ * harness's counters, and the script's count from the same run's trace agree.
+ *
+ *   bun run infra:up && bun run data:bootstrap
+ */
+const labUrl = process.env["SENTINEL_BASE_URL"] ?? "http://localhost:8787";
+const labUp = await fetch(`${labUrl}/health`, { signal: AbortSignal.timeout(2_000) })
+  .then(
+    async (response) =>
+      response.ok && ((await response.json()) as { status?: string }).status === "ok",
+  )
+  .catch(() => false);
+if (!labUp)
+  console.info(`[query-outcomes] skipping AC17 emulator run: no healthy lab at ${labUrl}`);
+
+describe.skipIf(!labUp)("PRD-13 AC17 — a fresh emulator run", () => {
+  test("Given a run over the Kusto Emulator, Then InvestigationResult.queryOutcomes equals the script's count from its trace", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "query-outcomes-lab-"));
+    try {
+      const client = new SentinelApiClient({ baseUrl: labUrl, timeoutMs: 60_000 });
+      const bundle = {
+        client,
+        profile: createSentinelSourceBundle({ connector: "mock", baseUrl: labUrl }).profile,
+      };
+      const queries = [
+        "AuditLogsHunting_CL | project OperationNme",
+        "AuditLogsHunting_CL | where TimeGenerated > ago(1d)",
+        "AuditLogsHunting_CL | summarize first = count()",
+        "AuditLogsHunting_CL | where OperationName == 'no-such-operation' | count",
+        "AuditLogsHunting_CL | take 2",
+        "NoSuchTable_CL | take 1",
+      ];
+      const faux = fauxProvider();
+      faux.setResponses([
+        fauxAssistantMessage(
+          queries.map((query) => fauxToolCall("query_security_data", { query })),
+          { stopReason: "toolUse" },
+        ),
+        fauxAssistantMessage(
+          fauxToolCall("submit_investigation", {
+            tpPercent: 10,
+            tpReason: "r",
+            fpPercent: 90,
+            fpReason: "r",
+            whatHappened: "w",
+            impact: "none",
+            keyEvidence: ["k"],
+            researchDone: ["r"],
+          }),
+          { stopReason: "toolUse" },
+        ),
+      ]);
+      const [alert] = await client.listAlerts(1);
+      if (alert === undefined) throw new Error("The lab returned no alerts.");
+      const tracer = createTracer({
+        runId: "0193b9e2-7c1a-7f00-8a11-0123456789ab",
+        alertId: alert.id,
+        dir,
+        console: false,
+      });
+      let metrics: InvestigationMetrics | undefined;
+      await new InvestigationHarness({
+        securitySources: { sources: new Map([["sentinel", bundle]]), primary: bundle },
+        webSearch: { search: async () => [] },
+        webFetch: { fetchPage: async () => ({ url: "https://x.test", title: "", content: "" }) },
+        model: faux.getModel() as unknown as Model<Api>,
+        streamFn: faux.provider.streamSimple,
+        instructions: "Test.",
+      }).investigate(alert, { onEvent: tracer.onEvent, onMetrics: (value) => (metrics = value) });
+
+      const [file] = await readdir(dir);
+      const parsed = parseTrace(alert.id, await Bun.file(join(dir, file ?? "")).text());
+      expect(metrics?.queryOutcomes).toEqual(countOutcomes([parsed]));
+      expect(metrics?.queryOutcomes).toMatchObject({
+        unknown_column: 1,
+        no_time_column: 1,
+        reserved_word: 1,
+        zero_rows: 1,
+        ok: 1,
+        unknown_table: 1,
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

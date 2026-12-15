@@ -2,13 +2,21 @@ import {
   AlertListResponse,
   ApiError,
   CorpusIdentity,
+  CoverageResponse,
   QueryResponse,
+  type SourceCoverage,
   SecurityAlert,
   SecuritySchema,
   SchemaResponse,
   SecurityAlertResource,
 } from "@soc/contracts";
 
+import {
+  COVERAGE_FAILURE_BACKOFF_MS,
+  EMPTY_CHECK_TTL_MS,
+  INVENTORY_TTL_MS,
+  TtlCache,
+} from "./coverage-cache.ts";
 import { SentinelApiError } from "./errors.ts";
 
 /** Alert-oriented, read-only tabular source consumed by investigation control flow (ADR 010 §1). */
@@ -18,6 +26,15 @@ export interface SecurityDataSource {
   getSchema(): Promise<SecuritySchema>;
   query(query: string): Promise<QueryResponse>;
   getCorpus(): Promise<CorpusIdentity | undefined>;
+  /**
+   * Which tables can hold evidence (PRD-13 §4.1 D7, ADR 016 §4) — optional, and only a source that
+   * can prove it implements it. A source without it behaves as before coverage existed.
+   *
+   * `pruneAfter` is an ISO 8601 duration: a table with no rows newer than it also counts as empty.
+   * Each connector writes its own fixed queries or calls its own metadata; the caller never
+   * assembles KQL. These are not the agent's `query()`, so ADR 015's refusals do not apply.
+   */
+  getCoverage?(pruneAfter?: string): Promise<SourceCoverage>;
 }
 
 export interface SentinelApiClientOptions {
@@ -70,6 +87,12 @@ export function describeMockConnectorUnreachable(
 export class SentinelApiClient implements SecurityDataSource {
   readonly #baseUrl: string;
   readonly #timeoutMs: number;
+  // One lifetime per underlying call (PRD-13 D12). The schema used to be fetched on every alert.
+  readonly #schema = new TtlCache<SecuritySchema>({ ttlMs: INVENTORY_TTL_MS });
+  readonly #coverage = new TtlCache<SourceCoverage>({
+    ttlMs: EMPTY_CHECK_TTL_MS,
+    failureBackoffMs: COVERAGE_FAILURE_BACKOFF_MS,
+  });
 
   constructor(options: SentinelApiClientOptions) {
     this.#baseUrl = options.baseUrl.replace(/\/+$/, "");
@@ -87,8 +110,21 @@ export class SentinelApiClient implements SecurityDataSource {
   }
 
   async getSchema(): Promise<SecuritySchema> {
-    const response = SchemaResponse.parse(await this.#request("GET", "/schema"));
-    return SecuritySchema.parse({ tables: response.tables });
+    return this.#schema.get("", async () => {
+      const response = SchemaResponse.parse(await this.#request("GET", "/schema"));
+      return SecuritySchema.parse({ tables: response.tables });
+    });
+  }
+
+  /** Mock Sentinel computes coverage inside the Kusto Emulator; this only fetches and caches it. */
+  async getCoverage(pruneAfter?: string): Promise<SourceCoverage> {
+    return this.#coverage.get(pruneAfter ?? "", async () => {
+      const path =
+        pruneAfter === undefined
+          ? "/coverage"
+          : `/coverage?pruneAfter=${encodeURIComponent(pruneAfter)}`;
+      return CoverageResponse.parse(await this.#request("GET", path));
+    });
   }
 
   /**

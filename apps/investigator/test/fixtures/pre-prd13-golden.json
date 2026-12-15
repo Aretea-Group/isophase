@@ -1,0 +1,47 @@
+{
+  "_capturedFrom": "main fbcacac (before PRD-13), 2026-12-15: buildInitialContext and get_security_schema over these inputs",
+  "alert": {
+    "id": "golden-alert",
+    "title": "Suspicious sign-in",
+    "description": "A sign-in from an unusual location.",
+    "severity": "Medium",
+    "startTimeUtc": "2026-12-01T10:00:00.000Z",
+    "tactics": [
+      "InitialAccess"
+    ],
+    "techniques": [
+      "T1078"
+    ],
+    "compromisedEntity": "user@example.test",
+    "entities": [
+      {
+        "kind": "account",
+        "name": "user"
+      }
+    ],
+    "native": {
+      "vendor": "x"
+    }
+  },
+  "tables": [
+    "SigninLogs",
+    "SecurityEvent",
+    "OfficeActivity_CL"
+  ],
+  "single": "Investigate the following Microsoft Sentinel alert.\n\n<alert>\n{\n  \"id\": \"golden-alert\",\n  \"title\": \"Suspicious sign-in\",\n  \"description\": \"A sign-in from an unusual location.\",\n  \"severity\": \"Medium\",\n  \"startTimeUtc\": \"2026-12-01T10:00:00.000Z\",\n  \"tactics\": [\n    \"InitialAccess\"\n  ],\n  \"techniques\": [\n    \"T1078\"\n  ],\n  \"compromisedEntity\": \"user@example.test\",\n  \"entities\": [\n    {\n      \"kind\": \"account\",\n      \"name\": \"user\"\n    }\n  ],\n  \"native\": {\n    \"vendor\": \"x\"\n  }\n}\n</alert>\n\nThese are the Microsoft Sentinel tables you can query. Request schemas for whichever look relevant.\n\n<available_tables source=\"sentinel\">\nSigninLogs\nSecurityEvent\nOfficeActivity_CL\n</available_tables>",
+  "multi": "Investigate the following Microsoft Sentinel alert.\n\n<alert>\n{\n  \"id\": \"golden-alert\",\n  \"title\": \"Suspicious sign-in\",\n  \"description\": \"A sign-in from an unusual location.\",\n  \"severity\": \"Medium\",\n  \"startTimeUtc\": \"2026-12-01T10:00:00.000Z\",\n  \"tactics\": [\n    \"InitialAccess\"\n  ],\n  \"techniques\": [\n    \"T1078\"\n  ],\n  \"compromisedEntity\": \"user@example.test\",\n  \"entities\": [\n    {\n      \"kind\": \"account\",\n      \"name\": \"user\"\n    }\n  ],\n  \"native\": {\n    \"vendor\": \"x\"\n  }\n}\n</alert>\n\nThese are the Microsoft Sentinel tables you can query. Request schemas for whichever look relevant.\n\n<available_tables source=\"sentinel\">\nSigninLogs\nSecurityEvent\nOfficeActivity_CL\n</available_tables>\n\nThese are the Microsoft Defender advanced hunting tables you can query. Request schemas for whichever look relevant.\n\n<available_tables source=\"defender\">\nAlertInfo\nDeviceEvents\n</available_tables>",
+  "schemaTable": {
+    "name": "SigninLogs",
+    "columns": [
+      {
+        "name": "TimeGenerated",
+        "type": "datetime"
+      },
+      {
+        "name": "UserPrincipalName",
+        "type": "string"
+      }
+    ]
+  },
+  "schema": "Only listed columns exist.\nSigninLogs(TimeGenerated:datetime,UserPrincipalName:string)"
+}

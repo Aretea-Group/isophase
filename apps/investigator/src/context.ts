@@ -20,6 +20,8 @@ export function buildInitialContext(
     id: string;
     profile: SecuritySourceProfile;
     tableNames: readonly string[];
+    /** PRD-13 D11: the `<table_coverage>` block after this source's tables, when it has one. */
+    coverageBlock?: string;
   }[],
   analystContext?: string,
 ): string {
@@ -39,6 +41,7 @@ export function buildInitialContext(
       `<available_tables source="${source.id}">`,
       source.tableNames.join("\n"),
       "</available_tables>",
+      ...(source.coverageBlock === undefined ? [] : [source.coverageBlock]),
       "",
     );
   }

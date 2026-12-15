@@ -56,13 +56,14 @@ function alertContext(alert: SecurityAlert): AlertContext {
 /** Spread the counters into a result, or nothing at all when the harness never reported any. */
 function recorded(
   metrics: InvestigationMetrics | undefined,
-): Pick<InvestigationResult, "turns" | "toolCalls" | "usage" | "queryOutcomes"> {
+): Pick<InvestigationResult, "turns" | "toolCalls" | "usage" | "queryOutcomes" | "schemaCoverage"> {
   if (metrics === undefined) return {};
   return {
     turns: metrics.turns,
     toolCalls: metrics.toolCalls,
     usage: metrics.usage,
     queryOutcomes: metrics.queryOutcomes,
+    schemaCoverage: metrics.schemaCoverage,
   };
 }
 

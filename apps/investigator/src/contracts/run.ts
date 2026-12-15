@@ -122,6 +122,26 @@ export const InvestigationResult = z.object({
    * an older artifact unreadable to a newer one. Absent on artifacts written before PRD-13.
    */
   queryOutcomes: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  /**
+   * Per source id, what schema coverage did for this investigation (PRD-13 D15).
+   *
+   * Counters, never table names, and on the result rather than on `config`: the condition key
+   * hashes `config` whole, so per-alert numbers there would fragment every cell. A flag-on draw whose
+   * coverage `failed` saw flag-off context, which is how `evaluate` finds it. Absent before PRD-13.
+   */
+  schemaCoverage: z
+    .record(
+      z.string(),
+      z.object({
+        outcome: z.enum(["applied", "failed", "off", "unsupported"]),
+        agePrune: z.enum(["applied", "skipped"]).optional(),
+        available: z.number().int().nonnegative(),
+        empty: z.number().int().nonnegative(),
+        inaccessible: z.number().int().nonnegative(),
+        retentionNotice: z.boolean().optional(),
+      }),
+    )
+    .optional(),
 });
 
 /** Fixed-size operational identity for the selected tabular security source (ADR 010 §5). */
