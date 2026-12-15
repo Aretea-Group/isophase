@@ -1,6 +1,6 @@
 # PRD-13 — Query skills and schema coverage
 
-**Status:** Draft — design reviewed 2026-12-15 (two rounds), awaiting build approval
+**Status:** Draft — design reviewed 2026-12-15 (two rounds); benchmark (G7–G9, D18–D19) and skill drafts (Appendix A) added afterwards at the user's request and not yet reviewed; awaiting build approval
 **Depth:** Deep — two platform facts the design leans on (the Azure `Usage` table and workspace
 metadata permissions) could not be measured during framing, and the build touches a live tenant
 **Produces:** ADR 016 — Query skills and schema coverage
@@ -30,6 +30,16 @@ per-tenant memory the roadmap expects later. In 2026 the
 [agentskills.io](https://agentskills.io) `SKILL.md` format is the standard container for that kind
 of knowledge. The evidence is just as consistent that letting the model decide when to load a skill
 fails: in 40–56% of measured cases, a relevant skill was never opened.
+
+**The outcome this PRD is judged on.** The aim is better queries and a better reading of the
+tenant, not a new mechanism. So the PRD closes on two benchmarks:
+- **Lab.** The same scored alerts, run several times each with today's guidance and with the new
+  skills. Success means fewer failed queries, at no cost in verdict accuracy (G7).
+- **Live.** The same live alerts, run with coverage off and on. Success means fewer wasted queries
+  (G8).
+
+Until the counters in D18 exist, a failed query is visible only in a trace. Nothing on the run
+artifact records it today, so no failed-query rate exists to quote.
 
 ## 2. Goals
 
@@ -63,6 +73,23 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
    prompt hash. Each alert's result carries per-source coverage counters, never table names.
 6. **G6 — Cheap typo repair.** An unknown table name returns the five closest names instead of all
    of them. That is 833 names, about 4.7K tokens per typo, on the measured workspace.
+7. **G7 — The skills measurably reduce failed queries.**
+   - **The comparison.** On the 14 scored scenarios, five draws each, the new skills (arm B) are
+     compared with today's guidance (arm A) on the same model, settings and corpus.
+   - **What must hold.** B has at most two thirds of A's failed-query rate, and a scenario-level
+     95% bootstrap interval for the difference lies wholly below zero.
+   - **Accuracy.** B's verdict accuracy is no more than 2 of 70 draws below A's.
+   - **Definition.** A *failed query* is a `query_security_data` call that returned an error of any
+     class in D18.
+8. **G8 — Coverage measurably reduces wasted queries live.**
+   - **The comparison.** The same live alerts run with coverage off and on: ten Azure alerts and
+     ten Defender alerts, two draws each.
+   - **What must hold.** With coverage on, fewer queries per investigation fail or return zero rows
+     from a table coverage would have called empty or not queryable.
+   - **No hidden evidence.** No table Phase 0b proved to hold data is missing from turn 0.
+9. **G9 — Every run records its query outcomes.** Each run artifact carries per-class counts of
+   query outcomes. A script derives the same counts from traces, so a baseline taken before this
+   PRD's code can be scored with it.
 
 ## 3. Non-Goals
 
@@ -84,6 +111,9 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
   2026-12-15. The age threshold in D10 is the operator's own instrument for this.
 - **Empty distractor tables in the Training Lab.** Adding them changes the benchmark corpus →
   §10 Q1.
+- **A "no guidance at all" arm.** The decision this PRD makes is whether the new skills beat
+  today's guidance. Measuring guidance against none costs another 70 runs and needs a build without
+  the overlay → §10 Q4.
 - **Showing coverage in the console.** The console reads the artifact leniently and needs no change
   to open new runs.
 - **Querying Basic and Auxiliary plan tables** (`/search` endpoint), the ARM tables API (a second
@@ -170,7 +200,7 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
         `timespanColumn`.
 
       A candidate with no `timespanColumn` can still be confirmed as holding no rows at all, but is
-      never pruned by age. If Phase 0 finds per-table retention in `/metadata`, confirmation may be
+      never pruned by age. If Phase 0b finds per-table retention in `/metadata`, confirmation may be
       skipped where `Usage`'s span covers it; otherwise it is unconditional. The agent's queries
       carry no time bound, so an unconfirmed candidate may still hold rows the agent can read.
     - **Mock Sentinel:** a count inside the Kusto Emulator.
@@ -258,18 +288,68 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
     flag-off context. `evaluate` counts such draws per cell and leaves them out of the cell's
     scores.
 - **D16 — Typo repair ships unflagged, in Phase 1.** Tool-result text is not hashed, so it lands
-  in the same phase as D6's hash move. No scored or baseline run is taken between Phase 1 and
-  Phase 2 exit, and the release is tagged only after Phase 2. Nothing that changes the agent's
-  view lands outside the one hash move.
+  in the same phase as D6's hash move.
+  - **The skills benchmark runs at Phase 1 exit,** with coverage off. Phase 2 leaves the flag-off
+    agent view byte-identical (AC10), so arm B's numbers stay valid for the release.
+  - **No other scored run is taken** between Phase 1 and Phase 2 exit.
+  - **The release is tagged only after Phase 2.**
 - **D17 — ADR 016** records D2–D4 (skills mechanism) and D7–D9 (coverage boundary).
+- **D18 — Query outcomes are classified and counted.** Each `query_security_data` call is
+  classified into one closed set:
+
+  | Class | Meaning |
+  |---|---|
+  | `ok` | rows returned |
+  | `empty` | zero rows |
+  | `truncated` | the connector's truncation or the result-size budget fired |
+  | `syntax` | a Kusto `SYN…` code, or a parse error |
+  | `semantic` | a Kusto `SEM…` code, including "Failed to resolve" for a column or table |
+  | `refused` | an ADR 015 or control-command refusal |
+  | `timeout` | the request was aborted or timed out |
+  | `throttled` | `rate_limited`, or 429 |
+  | `other` | anything else |
+
+  The classes after `truncated` count as **failed**.
+  - **Where it is counted.** The classifier lives in the investigator. It reads the connector's
+    error code and the leading engine code of its message.
+  - **Where it is recorded.** `InvestigationResult` gains `queryOutcomes: Record<Class, number>`.
+    These are counters, not content (ADR 008), recorded on the result and not on `config`, so the
+    condition key is unchanged.
+  - **The agent never sees the classification.** Tool output is untouched, so the prompt hash does
+    not move. That is why D18 can ship ahead of Phase 1.
+  - **Traces.** `scripts/query-outcomes.ts` applies the same classifier to trace files, so runs
+    taken before D18 count too.
+- **D19 — The benchmark protocol.**
+  - **Arms.** Arm A is today's guidance, at the commit tagged `bench/pre-skills` before Phase 1.
+    Arm B is Phase 1's skills. Coverage is off in both.
+  - **Held fixed.** The same provider, model, thinking level, limits and corpus, and
+    `INVESTIGATOR_TRACE=true`. Each arm runs all 14 scored scenarios' starting alerts, five draws
+    each, into its own `RUNS_DIR`.
+  - **The comparison.** `scripts/query-outcomes.ts --compare <dirA> <dirB>` prints, per arm:
+    - the failed-query rate (failed ÷ calls);
+    - failed queries per investigation;
+    - counts per class and per scenario;
+    - calls per investigation;
+    - cost;
+    - the scenario-level bootstrap interval of the rate difference, from 10,000 resamples.
+
+    `bun run evaluate --compare` gives verdict accuracy.
+  - **Tuning without overfitting.**
+    - Arm A's failure classes set the order and emphasis of the skill draft (Appendix A).
+    - At most two content revisions follow, each measured on a separate tuning run of 14 × 2.
+    - The gate in G7 then runs on fresh draws, after the content is frozen.
+    - A revision may answer a failure class. It may never answer a scenario: AC4 still holds.
+  - **If G7 fails after two revisions,** that is an escalation: the user decides whether to ship
+    the mechanism with content that at least does not regress.
 
 ### 4.2 Assumptions (load-bearing)
 
 - **A1** — Removing about 820 empty table names from turn 0 reduces queries against empty tables
   and does not hide evidence the agent needed. *Tested by AC6 and §6.*
-- **A2** — Force-loading about 700 words of skill text per source is worth its tokens: on the 14
-  scored scenarios, query error rate and the share of wrong answers do not get worse. *Tested by
-  §6 after build; not an acceptance gate.*
+- **A2** — Today's guidance leaves enough failed queries for a one-third cut to be measurable at
+  70 draws per arm. If arm A's failed-query rate is already near zero, G7's ratio is
+  meaningless. *Checked when arm A's numbers come in; if so, escalate to re-target G7 on a
+  different query-quality measure.*
 - **A3** — In the Training Lab, every table holds data. With the default threshold, flag-on turn 0
   is therefore identical to flag-off, and the lab cannot measure coverage at all. Its value is
   shown live only.
@@ -279,30 +359,15 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
 
 ### 4.3 Design details
 
-**Skill content (G2).** `kql-investigation` stays at or under 450 words. Each source skill stays at
-or under 250. Each rule is one instruction plus a one-clause reason, highest value first:
-
-1. Bound every query by the alert's own times with explicit `datetime()` bounds or `between`, not
-   `ago()`.
-2. Filter by time and entity on each side before a `join` or `union`. Project the keys and needed
-   columns only.
-3. Always write `kind=`, because the default `innerunique` drops duplicate left rows. Use `inner`
-   for all matches, `leftouter` to keep unmatched rows, and `leftanti` to test absence.
-4. Before trusting counts that come out of a join, compare `count()` with `dcount(Key)`. If they
-   differ, rows multiply.
-5. Collapse snapshot tables with `arg_max(<time>, *) by <stable id>` before joining.
-6. Join on stable identifiers (object id or SID, device id, message id), not display names. Treat an
-   IP match as coincidence until a second identifier corroborates it.
-7. A truncated result is the first N rows. Never take a count, maximum or absence from it.
-8. A query that errored or timed out is a gap. Narrow it, or report the question as unchecked.
-9. `==` and `in` are case-sensitive; use `=~` and `in~` for names. `has` matches whole terms and
-   `contains` matches substrings.
-10. `union isfuzzy=true` hides missing tables, so add `withsource=` to see which tables
-    contributed.
-
-The one code snippet allowed uses placeholders (`T1`, `Key`). Today's rules (schema first, never
-guess columns, `| count`, named aggregates, read the engine's error) move into the skills
-unchanged in meaning.
+**Skill content (G2).** The drafts are in Appendix A and are the starting content for Phase 1.
+- **Length:** `kql-investigation` stays at or under 550 words, and each source skill at or under
+  250.
+- **Shape:** one instruction per bullet, plus a one-clause reason, highest value first.
+- **One rule dropped:** "add `withsource=` to `union isfuzzy=true`". Six scored scenarios'
+  discriminating queries are `union withsource=T …` sweeps across tables, so teaching that pattern
+  comes too close to the answer key.
+- **Revisions:** arm A's failure classes may reorder or reword rules under D19, never add a rule
+  aimed at one scenario.
 
 **Coverage per connector.**
 
@@ -338,20 +403,29 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
 - **F3 — The Azure `Usage` table names every table that ingested data within the span `Usage`
   covers,** including non-billable tables, keyed by table name in `DataType`. That span can be
   shorter than a table's retention, which is why D8 confirms candidates. *Unverified* — AC6 and
-  AC12 depend on it. Phase 0.
+  AC12 depend on it. Phase 0b.
 - **F4 — The Azure `/metadata` response carries a per-table `timespanColumn` and a `permissions`
-  deny list,** today discarded at `azure.ts:41-55`. *Unverified* — AC6 depends on it. Phase 0.
+  deny list,** today discarded at `azure.ts:41-55`. *Unverified* — AC6 depends on it. Phase 0b.
 - **F5 — Defender silently drops unresolvable legs inside `union isfuzzy=true`.** *Verified*
   through PRD-8's live probe and `getSchema` in production since then.
 - **F6 — Defender coverage fits the quota.** A union of up to 41 legs (`ADVANCED_HUNTING_TABLES`,
   `defender.ts:83-125`), once per hour, fits the tenant CPU quota without throttling a watch
-  loop. *Unverified* — AC7 depends on it. Phase 0.
+  loop. *Unverified* — AC7 depends on it. Phase 0b.
   `docs/research-defender-api.md` (45 calls/min, 3 min, 50 MB) and Microsoft's current pages
   (10 min, 64 MB) disagree on the limits.
 
 ## 5. Phasing
 
-**Phase 0 — Live probe.** Against the live Azure workspace and the Defender tenant
+**Phase 0a — Baseline (arm A).**
+- D18's classifier, the `queryOutcomes` counter and `scripts/query-outcomes.ts`;
+- tag `bench/pre-skills`;
+- the user runs arm A on their machine with D19's commands. Arm A can start even before this
+  phase's code lands, because the script also reads traces;
+- record arm A's failure classes here, and reorder Appendix A's rules by them.
+
+*Exit:* AC17 green. Arm A's numbers are recorded in §6, and A2 is checked.
+
+**Phase 0b — Live probe.** Against the live Azure workspace and the Defender tenant
 `probe:defender` already uses:
 - compare the `Usage`-derived empty set with a direct **time-unbounded** `take 1` on every table
   `Usage` calls empty (F3);
@@ -379,7 +453,8 @@ because D8 forbids pruning on `Usage` alone.
 - the leak guard (AC4) and the engine-claim test (AC14).
 
 *Exit:* AC1–AC4, AC11 and AC14 green, `bun run check` green, and the new prompt hash recorded
-here.
+here. Then D19's tuning runs and the frozen-content gate. **The phase closes only when AC18,
+G7's benchmark, is green** or has been escalated.
 
 **Phase 2 — Coverage.**
 - the contract;
@@ -395,23 +470,30 @@ here.
 **Phase 3 — Live proof.** Flag-on investigations against the live workspace and the Defender
 tenant, with the live criteria proven on their output.
 
-*Exit:* AC6, AC7 and AC12 green, plus the §6 live numbers.
+*Exit:* AC6, AC7, AC12 and AC19 green, plus the §6 live numbers.
 
 ## 6. Success criteria / Metrics
 
-- **Live, Azure.** Turn-0 table-block tokens on the measured workspace: baseline 4,751 for both
-  sources, target under 1,000 for Azure. Queries per investigation against `empty` tables: flag
-  off vs flag on, same alerts. Both are read from traces.
-- **Lab.** On 14 scenarios × 3 draws, compare the new prompt hash with the last tagged condition:
-  - query error rate;
-  - `toolCalls.query_security_data`;
-  - verdict accuracy.
+Numbers are recorded here as each run lands.
 
-  This is a spend decision under roadmap §7, not a build gate. A flag-on versus flag-off lab
-  comparison would measure nothing (A3).
-- **Join baseline.** Before Phase 1, count the `join`s written without `kind=` across the existing
-  traces under `runs/`. Count again after. None of the 14 scenarios' discriminating queries joins,
-  so the lab can show the join rules do no harm, not that they help.
+| Measure | Arm A (today) | Arm B (skills) | Gate |
+|---|---|---|---|
+| Failed-query rate (failed ÷ calls) | *pending* | *pending* | B ≤ ⅔ A, 95% interval of the difference below zero |
+| Failed queries per investigation | *pending* | *pending* | reported |
+| `semantic` and `syntax` errors per investigation | *pending* | *pending* | reported: the classes the skills target |
+| Query calls per investigation | *pending* | *pending* | reported |
+| Verdict accuracy (`evaluate`) | *pending* | *pending* | B ≥ A − 2 of 70 draws |
+| Joins without `kind=` per investigation | *pending* | *pending* | reported |
+| Cost per investigation | *pending* | *pending* | reported |
+
+**Live coverage (G8).** Same alerts with coverage off and on:
+- turn-0 table-block tokens, against a baseline of 4,751 for both sources and a target under 1,000
+  for Azure;
+- failed queries and zero-row queries against `empty` or `inaccessible` tables, per
+  investigation.
+
+The script gets the leading table of each query from its KQL, using the same leading-table
+summary the console uses. Live runs are unscored, so no accuracy is reported for them.
 
 ## 7. Observability
 
@@ -458,7 +540,7 @@ tenant, with the live criteria proven on their output.
       `datetime` column stays `available`. _(test: integration, Kusto Emulator)_
 - [ ] **AC6** — Given the live Azure workspace with the flag on, When one alert is investigated,
       Then:
-      - turn 0's `<available_tables>` holds every table Phase 0 proved to hold rows, at any age;
+      - turn 0's `<available_tables>` holds every table Phase 0b proved to hold rows, at any age;
       - no table is pruned that a time-unbounded `take 1` finds rows in;
       - the coverage block counts the rest;
       - `get_security_schema` on an empty table returns its columns plus the empty-state line;
@@ -533,6 +615,32 @@ tenant, with the live criteria proven on their output.
       - Mock Sentinel saw one coverage call between them.
 
       _(test: integration, real Mock Sentinel with the route delayed)_
+- [ ] **AC17** — Given the Kusto Emulator and queries that produce each D18 class, When
+      `query_security_data` runs them, Then each class is classified correctly. The class set is:
+      - a `SYN` error;
+      - an unknown column;
+      - an unknown table;
+      - a refused control command;
+      - zero rows;
+      - a truncated result;
+      - a timeout forced by a short client timeout.
+
+      The result's `queryOutcomes` counts them, and `scripts/query-outcomes.ts` gives the same
+      counts from the trace of the same run. _(test: integration, Kusto Emulator)_
+- [ ] **AC18** — Given arm A and arm B run per D19, When `scripts/query-outcomes.ts --compare`
+      and `bun run evaluate --compare` read them, Then:
+      - B's failed-query rate is at most two thirds of A's;
+      - the scenario-level 95% bootstrap interval of the difference lies below zero;
+      - B's verdict accuracy is no more than 2 of 70 draws below A's.
+
+      _(test: live, lab benchmark on the user's machine, real model)_
+- [ ] **AC19** — Given ten live Azure alerts and ten live Defender alerts, two draws each with
+      coverage off and on, When the script compares them, Then:
+      - flag-on investigations make fewer failed or zero-row queries against tables coverage
+        classes as `empty` or `inaccessible`;
+      - no table Phase 0b proved to hold data was missing from any flag-on turn 0.
+
+      _(test: live, Azure workspace and Defender tenant)_
 
 ## 10. Open questions
 
@@ -541,8 +649,14 @@ tenant, with the live criteria proven on their output.
   numbers.
 - **Q2** — When does the flag become the default? Not before AC6 and AC7 and the §6 live numbers.
   Defender runs are unscored, so the case there rests on traces, not scores.
-- **Q3** — AC2 and A2 need a paid model call. AC2 is one alert. A2's lab comparison is roadmap §7
-  spend and is not a gate.
+- **Q3** — Spend.
+  - AC2 is one alert.
+  - AC18 needs 140 gated runs plus up to 56 tuning runs.
+  - AC19 needs 80 live runs.
+
+  The user runs them on their machine. Cost per run is reported by `evaluate`.
+- **Q4** — Is a third arm with no guidance at all worth 70 more runs? It would show what today's
+  overlay itself buys, but it does not change this PRD's decision.
 
 ## 11. References
 
@@ -556,3 +670,121 @@ tenant, with the live criteria proven on their output.
 - AutoLink (2025-11) on agentic schema exploration at scale; NL2KQL, arXiv 2404.02933
 - Microsoft: KQL join operator (`innerunique` default); advanced hunting quotas; Azure Monitor
   `Usage` table and query API metadata
+
+## Appendix A — Skill drafts
+
+These are the starting content for Phase 1.
+- **Already checked:** none names a table, entity or query shape used by a scored scenario's
+  discriminating evidence.
+- **May change:** Phase 0a's failure classes may reorder or reword rules (D19).
+- **The KQL inside them:**
+  - placeholders such as `<time column>` and `Key` are deliberate;
+  - `{{maxRows}}` is filled from the Defender profile;
+  - every engine claim is exercised by AC14.
+
+### A.1 `apps/investigator/skills/kql-investigation/SKILL.md`
+
+````markdown
+---
+name: kql-investigation
+description: How to write correct, bounded KQL while investigating a security alert — schema first, explicit time bounds, join correctness, stable identifiers, and how to read truncated, empty or failed results. Loaded with every KQL data source.
+---
+
+# Writing KQL during an investigation
+
+## Before you query
+- Know the columns first. If a table's schema is not already in this conversation, request it and wait for the answer before writing a query against it. Only listed columns exist; never guess a column name.
+- Decide what would change the verdict or the impact, and query for that first. Follow a new line of enquiry only when evidence opens one. Batch independent questions in one turn, and never re-ask a question already answered.
+
+## Bound every query
+- Take time bounds from the alert and write them as literals: `where <time column> between (datetime(<start>) .. datetime(<end>))`. Do not use `ago()`: it counts back from now, not from the alert.
+- Filter by time and entity first, then project only the columns you need, then join, union or summarize. Filtering late scans more and returns rows you did not want.
+
+## Joins
+- Always write `kind=`. The default, `innerunique`, keeps one left-side row per key and silently drops the rest. Use `kind=inner` for every match, `kind=leftouter` to keep unmatched left rows, `kind=leftanti` to find left rows with no match.
+- Before trusting a count that comes out of a join, check the key on each side: `summarize rows=count(), keys=dcount(Key)`. If rows exceed keys, the key repeats and the join multiplies rows.
+- Tables that record entity snapshots hold many rows per entity. Reduce them to the latest row per entity before joining: `summarize arg_max(<time column>, *) by <id column>`.
+- Join and group on stable identifiers — an object ID or SID for accounts, a device ID for hosts, a message ID for email — not on display names or user names, which change and collide. Two records sharing an IP address are a coincidence until a second identifier in the same time window links them.
+
+## Matching
+- `==` and `in` are case-sensitive; `=~` and `in~` are not. Compare user names, host names, file names and command lines case-insensitively.
+- `has` matches whole terms; `contains` matches any substring. Use `has` for words and identifiers, `contains` only when you need a fragment.
+- Extract dynamic (JSON) columns before comparing or grouping on them: `tostring(Column.Field)`. `mv-expand` creates one row per array element, so recount afterwards.
+
+## Aggregate, don't dump
+- Prefer `summarize`, `count()` and `dcount()` over returning raw rows. Use `| count` for a row count.
+- Name every aggregate you refer to later: `summarize total=count() by Column | order by total desc`. Never write `order by count()`, and never put a comma before `by`.
+
+## Reading what comes back
+- A result marked as truncated holds only the first rows. Never take a count, a maximum or an absence from it; ask again with `summarize`.
+- An error or timeout is a gap, not an empty answer. Read the engine's message and fix the query, or narrow it. If it still fails, report that question as unchecked.
+- Zero rows is evidence of absence only if the filter was right and the table holds data for that period. When an absence would decide the verdict, check the same table and time range without the entity filter.
+````
+
+### A.2 `apps/investigator/skills/sentinel-query/SKILL.md`
+
+````markdown
+---
+name: sentinel-query
+description: Facts about querying Microsoft Sentinel (Azure Monitor Logs) with KQL — time columns, result limits, scoping, and what its error messages mean. Loaded on the first Sentinel query or schema lookup.
+---
+
+# Querying Microsoft Sentinel
+
+- Results return at most 500 rows and have a fixed response-size limit. Aggregate rather than paging through rows.
+- The usual time column is `TimeGenerated`, but not every table has it, and some tables have no datetime column at all. Check the schema before filtering on time.
+- Table and column names are case-sensitive. Custom tables end in `_CL`.
+- Never run a bare `search` or `union *`: they span every table in the workspace and are slow or fail.
+- A rejected query returns the engine's own message. "Failed to resolve scalar expression named 'X'" means column X does not exist in that table. "Failed to resolve table or column expression named 'X'" for a table means this workspace has no such table. Request the schema instead of retrying spellings.
+````
+
+### A.3 `apps/investigator/skills/defender-query/SKILL.md`
+
+````markdown
+---
+name: defender-query
+description: Facts about Microsoft Defender XDR advanced hunting — 30-day retention, the Timestamp column, the alert tables, result limits, and what its error messages mean. Loaded on the first Defender query or schema lookup.
+---
+
+# Querying Microsoft Defender advanced hunting
+
+- Data goes back 30 days. That is a hard limit: a longer lookback returns nothing extra and no error. All times are UTC.
+- The time column is `Timestamp` in every table. There is no `TimeGenerated` here; that is Sentinel's name for it.
+- Alerts live in two tables joined on `AlertId`. `AlertInfo` has one row per alert (Timestamp, AlertId, Title, Category, Severity, ServiceSource, DetectionSource, AttackTechniques). `AlertEvidence` has one row per entity in that alert. Neither has an incident column, so the alerts of an incident cannot be gathered by query.
+- Results return at most {{maxRows}} rows and have a fixed response-size limit. Rows are wide: project only the columns you need, because one unprojected table can exceed the limit on its own.
+- Scope `search` and `union` to named tables, for example `search in (EmailEvents, IdentityInfo) "value"`. Unscoped forms span every table and fail on query size.
+- A rejected query returns the engine's own message. "Failed to resolve scalar expression named 'X'" means column X does not exist. "Failed to resolve table or column expression named 'X'" for a table means this tenant does not hold it, because the workload is not licensed, so no spelling will work. Request the schema instead of retrying.
+````
+
+## Appendix B — Running the benchmark
+
+**Run on the user's machine,** which has Docker and a `.env` with a provider key. Keep `.env`
+identical between arms: the provider, model, thinking level and limits must not change.
+
+**Arm A can run today.** It needs no PRD-13 code: the counting script reads traces. Run it at the
+commit that will be tagged `bench/pre-skills`, currently `main` at 5b31046.
+
+```bash
+git checkout 5b31046            # later: git checkout bench/pre-skills
+bun install && bun run infra:up && bun run data:bootstrap
+
+ids=$(bun -e 'for await (const f of new Bun.Glob("fixtures/scenarios/*.json").scan(".")) console.log((await Bun.file(f).json()).startingAlertId)')
+
+for draw in 1 2 3 4 5; do
+  for id in $ids; do
+    RUNS_DIR=bench/A INVESTIGATOR_TRACE=true INVESTIGATOR_TRACE_DIR=bench/A/traces \
+      bun run investigate --alert "$id"
+  done
+done
+bun run evaluate --runs bench/A
+```
+
+**Arm B** is the same loop at Phase 1's frozen commit, into `bench/B`. Then compare the arms:
+
+```bash
+bun scripts/query-outcomes.ts --compare bench/A bench/B
+bun run evaluate --runs bench/B
+```
+
+**Throttling right after `data:bootstrap`** is the cluster settling (`CLAUDE.md`). Wait for it
+before the first draw.
