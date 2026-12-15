@@ -187,44 +187,7 @@ export class InvestigationHarness {
     const pendingGuidance = new Set<string>();
     const injectedGuidance = new Set<string>();
 
-    const agent = new Agent({
-      initialState: {
-        systemPrompt: instructions,
-        model,
-        ...(this.#options.thinkingLevel === undefined
-          ? {}
-          : { thinkingLevel: this.#options.thinkingLevel }),
-      },
-      streamFn,
-      // Pi has no built-in turn limit, so the ceiling is ours to enforce. This is also the
-      // authoritative stop on submission: a tool's `terminate` flag only halts the loop when every
-      // result in the batch sets it, so a submission issued alongside a parallel query would
-      // otherwise be ignored and the agent would keep going after it had finished.
-      shouldStopAfterTurn: () => {
-        turns += 1;
-        return submission !== undefined || turns >= maxTurns;
-      },
-      // Source syntax guidance is irrelevant until the agent chooses telemetry. Add the selected
-      // profile's guidance after its first activating tool result so query repair and subsequent
-      // telemetry turns see it without spending initial context or repeating tool-result text.
-      prepareNextTurnWithContext: ({ context }) => {
-        const profiles = [...securitySources.sources].flatMap(([id, bundle]) => {
-          if (!pendingGuidance.has(id) || injectedGuidance.has(id)) return [];
-          pendingGuidance.delete(id);
-          injectedGuidance.add(id);
-          return [bundle.profile.queryGuidance];
-        });
-        if (profiles.length === 0) return undefined;
-        return {
-          context: {
-            ...context,
-            systemPrompt: `${context.systemPrompt}\n\n${profiles.join("\n\n")}`,
-          },
-        };
-      },
-    });
-
-    agent.state.tools = createInvestigationTools({
+    const tools = createInvestigationTools({
       security: {
         sources: toolSources,
         primaryId,
@@ -243,6 +206,48 @@ export class InvestigationHarness {
       // First valid submission wins. A second one cannot overwrite an assessment already made.
       onSubmit: (summary) => {
         submission ??= summary;
+      },
+    });
+
+    // Pi 1.x carries the system prompt and the tool declarations in the transcript's leading system
+    // message. Tools go in `initialState` so they are declared there; assigned afterwards, Pi would
+    // announce them to the model in a second, mid-conversation system message.
+    const agent = new Agent({
+      initialState: {
+        systemPrompt: instructions,
+        model,
+        tools,
+        ...(this.#options.thinkingLevel === undefined
+          ? {}
+          : { thinkingLevel: this.#options.thinkingLevel }),
+      },
+      streamFn,
+      // Pi has no built-in turn limit, so the ceiling is ours to enforce. This is also the
+      // authoritative stop on submission: a tool's `terminate` flag only halts the loop when every
+      // result in the batch sets it, so a submission issued alongside a parallel query would
+      // otherwise be ignored and the agent would keep going after it had finished. Error and aborted
+      // responses are hard exits in Pi and are not counted, as under 0.x's `shouldStopAfterTurn`.
+      finishTurn: ({ message }) => {
+        if (message.stopReason === "error" || message.stopReason === "aborted") return undefined;
+        turns += 1;
+        return submission !== undefined || turns >= maxTurns ? { action: "end" } : undefined;
+      },
+      // Source syntax guidance is irrelevant until the agent chooses telemetry. Add the selected
+      // profile's guidance after its first activating tool result so query repair and subsequent
+      // telemetry turns see it without spending initial context or repeating tool-result text.
+      // A later system message's `content` is appended to the prompt: in place for providers that
+      // accept mid-conversation system messages, folded into the leading one for those that do not.
+      prepareNextTurnWithContext: () => {
+        const profiles = [...securitySources.sources].flatMap(([id, bundle]) => {
+          if (!pendingGuidance.has(id) || injectedGuidance.has(id)) return [];
+          pendingGuidance.delete(id);
+          injectedGuidance.add(id);
+          return [bundle.profile.queryGuidance];
+        });
+        if (profiles.length === 0) return undefined;
+        return {
+          messages: [{ role: "system", content: profiles.join("\n\n"), timestamp: Date.now() }],
+        };
       },
     });
 

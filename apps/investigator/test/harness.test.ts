@@ -4,6 +4,7 @@ import {
   fauxAssistantMessage,
   fauxProvider,
   fauxToolCall,
+  getCurrentSystemPrompt,
   type Api,
   type Context,
   type Model,
@@ -101,12 +102,12 @@ describe("InvestigationHarness completion", () => {
 
     await harness.investigate(ALERT);
 
-    expect(contexts.map((context) => context.systemPrompt)).toEqual([
+    expect(contexts.map((context) => getCurrentSystemPrompt(context.messages))).toEqual([
       "Test instructions.",
       `Test instructions.\n\n${TEST_QUERY_GUIDANCE}`,
       `Test instructions.\n\n${TEST_QUERY_GUIDANCE}`,
     ]);
-    expect(contexts[0]?.systemPrompt).not.toContain(TEST_QUERY_GUIDANCE);
+    expect(getCurrentSystemPrompt(contexts[0]?.messages ?? [])).not.toContain(TEST_QUERY_GUIDANCE);
     expect(JSON.stringify(contexts[0]?.messages)).toContain(
       "Investigate the following Fixture SIEM alert.",
     );
@@ -136,7 +137,7 @@ describe("InvestigationHarness completion", () => {
 
     await harness.investigate(ALERT);
 
-    expect(secondContext?.systemPrompt).toBe("Test instructions.");
+    expect(getCurrentSystemPrompt(secondContext?.messages ?? [])).toBe("Test instructions.");
   });
 
   test("gives a prose-only completion one corrective turn to submit structurally", async () => {
@@ -255,7 +256,7 @@ describe("FixtureQL source contract", () => {
       compromisedEntity: "casey.admin",
     });
     expect(fixture.source.queries).toEqual([query]);
-    expect(contexts.map((context) => context.systemPrompt)).toEqual([
+    expect(contexts.map((context) => getCurrentSystemPrompt(context.messages))).toEqual([
       "Test instructions.",
       `Test instructions.\n\n${TEST_QUERY_GUIDANCE}`,
       `Test instructions.\n\n${TEST_QUERY_GUIDANCE}`,
