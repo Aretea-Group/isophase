@@ -189,7 +189,9 @@ export async function main(argv: readonly string[]): Promise<void> {
   const securitySources = createSecuritySources(sourceConfig);
 
   if (env.BRAVE_API_KEY === undefined) {
-    log("[investigator] BRAVE_API_KEY is not set — web_search will fail if the agent uses it.");
+    log(
+      "[investigator] BRAVE_API_KEY is not set — web research is off: web_search and web_fetch will refuse.",
+    );
   }
   const webSearch = new BraveSearchClient({
     apiKey: env.BRAVE_API_KEY ?? "",

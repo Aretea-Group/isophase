@@ -1,5 +1,61 @@
 ## Roadmap
 
+**Priorities toward 2.0** (set 2026-12-12). The items imported from the maintainer's idea backlog
+on 2026-12-12 are the priority work, each marked *Priority* where it lands. The order below comes
+from a code-and-sources review of every open item on 2026-12-12. Four findings drive it:
+
+* **No baseline exists, and the prompt is not what perishes.** `promptHash` is derived from source,
+  so a tagged commit can be re-run later into the same cells. What cannot be re-bought is the
+  hosted model snapshot and the Pi version, which are both in the key. So buy the baseline once, on
+  a prompt worth keeping, from a tag.
+* **§4 is a live risk on deployed installs.** The agent holds tenant-wide hunting data, reads
+  attacker-influenced text, and `web_fetch` will GET any https URL and follow redirects. That is an
+  exfiltration path, and since PRD-10 nobody reviews a run before it publishes. The Training Lab
+  has no hostile pages, so it cannot score §4's benefit. Waiting for a baseline buys nothing.
+* **§5 is mostly not semver-major.** The package exposes only the `isophase` bin, with no importable
+  types. The console and the run record parse the summary leniently. `evaluate` reads two fields.
+  The Defender comment is capped at 1,000 characters. Only a change to verdict semantics breaks
+  anything: Benign True Positive, with relabelled fixtures and rescoring. But every edit to the
+  submit schema splits the condition key, additive or not, so the schema should change once.
+* **Feedback does not wait for §5; it feeds it.** Graph `alerts_v2` already returns the analyst's
+  classification under the existing permission, and it maps 1:1 onto `AnalystClassification`. How
+  often analysts close as Benign Positive is the evidence §5's verdict change should be judged on.
+
+The order:
+
+1. **Close the live risk (1.0.x patch).** §4 structural hardening: fetch only URLs this run's
+   `web_search` returned, check every redirect hop and block private ranges, escape the envelope,
+   extend the untrusted-data framing to alert and telemetry text, defang URLs in the published
+   comment, and add a switch that removes the web tools. Needs an ADR amending ADR 005 §3. In
+   parallel: §12's Track B walk (it is the path the sweep needs) and a unit test that fires the
+   investigation timeout.
+2. **Measure (spend, not code).** §7: tag the hardened prompt, then run 14 scenarios × 3 draws on two
+   hosted tiers, plus one single-draw 154-alert sweep. Only the 14 are scored, so 154 × 3 adds
+   nothing. Then the self-hosted tier (config-only) and the 12-run analyst-context experiment.
+   Alongside: §1 run analytics as a file-based reader of what the sweep produces. Start recruiting
+   analysts for the §5 study now, because it has the longest lead time.
+3. **Quality and tenant evidence (1.x minors).** In this order:
+   1. §3 KQL skill: the cheapest quality hypothesis, a hash-only change.
+   2. §3 schema discovery v0, ADR first.
+   3. §1 verdict read-back from Defender, which gives an agreement rate on unscored live runs and the
+      Benign Positive rate.
+   4. §5's renderer-only layout rework, informed by the study.
+   5. The §14 ADR and licence check, so the pilot is ready when 2.0 lands.
+4. **2.0: one schema change.** §5's timeline, enumerated hypotheses, evidence references and
+   classification, and §14's linked-alerts field if wanted, all in one release with one re-baseline.
+   If the study and the Benign Positive rate do not support a verdict change, the fields can ship as
+   a 1.x minor instead and 2.0 has no technical trigger.
+5. **After 2.0.**
+   1. The §14 link-scoring pilot.
+   2. §8's cheap slice: one comment per Defender incident.
+   3. §1 reviewable memory, which needs read-back as its input and §4 done, because memory is a
+      persistent injection channel.
+   4. §9's benchmark tab, once an ADR settles how a ground-truth-blind console shows scores.
+   5. §13 last, gated on a recorded investigation that advanced hunting could not settle.
+
+   §11 is independent and can go anywhere. Resumable execution, full §8 grouping and
+   discriminating-evidence coverage scoring are not scheduled.
+
 ### 1. Durable State — Case Memory, Human Feedback, Resumable Execution
 
 Three capabilities that were deliberately cut, consolidated because they share one obstacle: all
@@ -23,6 +79,41 @@ scoreable axis with no change there. The prompt-hash provenance in
 **Human feedback.** The analyst's final verdict and corrections, fed into case memory and into
 evaluation. This is the input side of the above and has no value without it — which is why PRD-10
 removed the half that shipped alone.
+
+**Reviewable, tenant-scoped memory.** *Priority, 2026-12-12.* Capture the analyst's corrections,
+final verdict and rationale as memory that a human can review before any investigation uses it,
+scoped to the tenant it came from. Prove it is worth having through the condition key above:
+the same scenarios, with and without memory, before it runs by default.
+
+**Run analytics.** *Priority, 2026-12-12.* This is separate from memory. Log redacted, alert-linked
+conversations and run metadata to a queryable store (PostgreSQL or ClickHouse are the candidates)
+to see where the agent repeatedly gets stuck or gets corrected. Analytics come first. Fine-tuning
+comes later, if at all, and only on curated, approved examples with a separate evaluation holdout.
+Today that material exists only as files: run artifacts in `runs/`, and traces that are opt-in
+behind `INVESTIGATOR_TRACE`. Redaction is not optional. ADR 012 took the run corpus out of version
+control so that investigation output is never published, and a store must not reopen that.
+
+Analytics need no store to start. Tier 0 aggregates the fixed-size counters every artifact already
+carries: status, error name, turns, tool calls, cost, duration, publication. Tier 1 reads traces
+with the streaming parser in `apps/console/src/data/trace-index.ts`. Ship both as an `isophase`
+subcommand, because `scripts/` is clone-only (ADR 014). A database waits until a question appears
+that files cannot answer. A store also sits against `AGENTS.md` §5 and Track A's no-Docker promise.
+
+**Verdict read-back from Defender.** This is the cheapest feedback path, and it needs no capture
+UI. Graph `alerts_v2` already returns `classification` and `determination` under the existing
+`SecurityAlert.Read.All` (`research-defender-api.md`). The values map 1:1 onto
+`AnalystClassification`: `informationalExpectedActivity` is Benign Positive. A subcommand
+re-fetches alerts that have a run and writes a sidecar beside `runs/`, never into a run artifact.
+The rationale text (`resolvingComment`) lives on the incident. One hazard: turn 0 serialises the
+alert's `native` payload, so an alert triaged before the agent ran carries the analyst's verdict
+into the prompt. Agreement must count only runs where the classification was `unknown` at
+investigation time. **Unverified:** whether incident-level classification propagates to each
+alert.
+
+Memory lifts two `AGENTS.md` §2 non-goals (cross-investigation memory and human-feedback retrieval)
+and needs its own ADR. Read-back touches the second of them and ADR 013's incident fence, so it
+needs a small one. A verdict store is ground truth and needs the same one-way guard as
+`fixtures/scenarios/`. Memory is also a persistent prompt-injection channel, so it waits for §4.
 
 **Resumable execution.** PRD-10 §4.1 D3 rejected a durable-execution runtime (Temporal-style
 workflows, crash-resumable mid-run state) and the reason should be read before anyone adds one: a
@@ -69,6 +160,50 @@ tables, roughly ten held any data, so the agent is invited to query hundreds of 
 what `get_security_schema` costs once the agent pulls column lists, are the halves this section still
 exists to solve.
 
+**Schema discovery at investigation start.** *Priority, 2026-12-12.* Before investigating, inspect
+the relevant tables the workspace actually exposes: columns and types, the time field, the coverage
+window and candidate correlation keys, using a small bounded sample where needed. The point is to
+tell apart four states that the agent currently reads as the same negative evidence:
+
+* *missing*: the table is not in the workspace
+* *inaccessible*: Defender's "Failed to resolve table" for an unlicensed workload, which
+  `query-instructions.ts` already calls out
+* *empty*: the table exists but holds no rows
+* *stale*: the table has data, but none in the alert's window
+
+This is the signal-quality problem above (833 tables, about ten with data), approached from the
+agent's side. It builds on `get_security_schema`, which returns column names and types and nothing
+about coverage. The schema is fetched once per *investigation*, not per process, which in a watch
+loop means one schema call per alert, so a cache belongs here too. Part of the inaccessible state is
+already computed and then discarded: the Defender client probes its candidate tables with
+`union isfuzzy=true` and silently drops the unlicensed ones.
+
+A v0 is that dropped list, an empty-table prune for Azure workspaces, and the cache, behind a
+recorded `config` flag. Sampling waits until v0 shows value on a live workspace. Leave candidate
+correlation keys out: computed by the harness, they would be the semantic interpretation that
+`get-security-schema.ts` and `AGENTS.md` §10 rule out.
+
+**Hash hazard.** `computePromptHash` renders the context template with empty table lists, and
+tool-result formats are not hashed at all. Coverage put into per-table lines or delivered through
+tool output would change the agent *without* moving the condition key, and old and new runs would
+silently merge. The PRD must force a key change through template text or a `config` field.
+
+**A KQL skill.** *Priority, 2026-12-12.* Written guidance on bounded, evidence-first queries in
+Defender and Sentinel:
+
+* filter by time and entity before joins
+* check key uniqueness and join cardinality
+* prefer stable identifiers over display names or IP coincidence
+* report partial results, timeouts and gaps as such
+
+Its home already exists. The per-source overlays in `apps/investigator/src/query-instructions.ts`
+are loaded on a source's first use, so the initial prompt stays free of query tactics. They cover
+row limits, aggregation, column projection and aggregate naming, and say nothing about joins or
+cardinality. One
+hazard: worked examples must not come from scored scenarios. A prompt that shows a scenario's
+discriminating query teaches the agent the answer key that `AGENTS.md` keeps one-way. Any change
+there moves the prompt hash.
+
 ### 4. Safe Web Search Harness
 
 Strengthen the boundary between the investigation agent and untrusted public internet content.
@@ -82,6 +217,20 @@ Potential capabilities:
 * Safe handling of malicious or adversarial web content
 * Maintain a constrained search interface without exposing arbitrary network access
 
+**Structural half delivered by PRD-12** (ADR 015), 2026-12-12:
+* `web_fetch` opens only URLs this investigation's search returned.
+* Every redirect hop is checked for https and a public address.
+* Web envelopes and the turn-0 alert JSON are escaped.
+* Every connector refuses egress-capable KQL.
+* The published comment is defanged.
+
+Still open:
+* the refusal-rate check PRD-12 A1 requires before the baseline is bought
+* a quarantined second model, if adaptive injection is ever observed in practice
+* replace PRD-12's text-matching KQL egress check with Microsoft's KQL parser
+  (`@kusto/language-service-next`, the JavaScript build of Kusto.Language), resolving function
+  symbols instead of spellings. Three review rounds each found a new spelling the text match
+  missed, and the parser also removes the false positives on string literals (ADR 015 residuals)
 
 ### 5. Assessment Contract — What the Console Cannot Show
 
@@ -112,6 +261,28 @@ Potential capabilities:
 * **Alternative hypotheses, enumerated.** `fpReason` is a strong partial — it is already more than
   the shipping AI-SOC products expose — but the published evaluation checklists ask for hypotheses
   listed individually with the evidence that rejected each.
+
+**Rework the analyst-facing output.** *Priority, 2026-12-12.* This comes before any schema change.
+Review the current console screen and the published comment with Tier 1 and Tier 2 analysts on a
+few representative cases. Prototype a summary that makes the verdict, impact, supporting evidence,
+uncertainty and next action easy to find, with the full timeline and query detail available on
+demand. Commit to a layout only if analysts make the right decision faster than with the current
+output. This is the user evidence the four items above should be judged against.
+
+One tension for its PRD to settle: "next action" was a field once. ADR 005 §1 replaced `nextAction`
+with `researchDone` because nothing scored it, it sat next to the remediation plan PRD-2 excludes,
+and it overran its length limit in a live run. PRD-10 §3 also fences recommended actions out of the
+published comment. Bringing it back means answering all four.
+
+Two constraints for the redesign. The Defender comment is capped at 1,000 characters, so the comment
+is always the brief rendering, and new fields can only reach the console. Most of this section can
+ship additively: the npm package exposes only its bin, and the console and run record parse the
+summary leniently. The one breaking change is verdict semantics. Benign True Positive conflicts with
+the two false-positive scenarios (`bob.jones`, `jane.smith`, target 0), so it means relabelling,
+rescoring and an ADR amending ADR 008. Evidence citations by `toolCallId` are also larger than they
+look. The ids exist only in traces, which are off by default, and ADR 008 §1 forbids per-call
+content in the artifact. So citations need either a bounded "cited queries" block or traces on by
+default.
 
 ### 6. Console as an Operator Surface
 
@@ -169,6 +340,17 @@ Potential capabilities:
   then. **Still unverified, 2026-09-22:** no condition ever reached the three-draw floor, and the
   runs that comparison was read from are no longer in the repository (PRD-9, ADR 012), so settling
   it means buying the draws again
+* **A self-hosted model as a tier.** *Priority, 2026-12-12.* Benchmark a private Qwen model served
+  from a local OpenAI-compatible endpoint, through the existing `LLAMA_SERVER_*` configuration in
+  `apps/investigator/src/model.ts`. Start with Training Lab scenarios only. Check that each run
+  reached the local server with no hosted-model fallback; the run artifact records the endpoint
+  configuration. Compare verdict accuracy, evidence quality and latency with the hosted baseline
+  before real alert data goes anywhere near it. It is config-only (`INVESTIGATOR_PROVIDER=llamacpp`
+  plus the `LLAMA_SERVER_*` values), and one such run exists from 2026-08-22. Caveats:
+  * cost is hard-coded to $0, so compare tokens and latency
+  * the weights and quantisation are not recorded
+  * the default reasoning profile `off` is not matched against hosted `medium`
+  * a 65k context with no compaction may overflow on long runs (**unverified**)
 
 ### 8. Alert Grouping and Incident Correlation
 
@@ -327,3 +509,76 @@ result.
 Also parked here, from PRD-9 §3: **a CLA or a formal governance model**. Premature with one
 maintainer and one named contributor; it becomes a question the day a second outside contributor
 appears, and not before.
+
+### 13. Approval-Gated Access for Deeper Investigations
+
+*Priority, 2026-12-12.* When the telemetry the agent can query is not enough to settle a case, let
+it ask for more, without giving it more by default.
+
+The investigation agent keeps ownership of the case. It asks a separate reviewer, running a stronger
+model, for one specific capability, and states what evidence it needs, why, and for which case and
+endpoint. The reviewer approves, narrows or denies the request. An access broker enforces policy
+and, on approval, issues a short-lived, auditable grant limited to the requested read-only
+diagnostics. The original investigator gathers the evidence and continues the case.
+
+Start with one approved diagnostic on a test endpoint. Leave the choice of endpoint integration
+open. Unrestricted shell access and remediation stay out of scope.
+
+This is the largest boundary change on the roadmap. ADR 010 approved one investigation capability:
+alert-oriented, tabular, read-only queries. `AGENTS.md` §15 makes a second capability a stop-and-ask.
+The design also adds a second model to a run, a new tool, and a request/decision/grant record that
+the run artifact has no place for. Without that record the investigation is not auditable. It needs
+an ADR before a PRD.
+
+What Defender for Endpoint actually offers makes "read-only" an Isophase-enforced fence, not a
+platform property:
+
+* The live response API accepts only `PutFile`, `RunScript` and `GetFile`. The read-only commands
+  (processes, connections, persistence) exist in the portal console only.
+* `RunScript` is code execution and `GetFile` reads any path, both under one coarse
+  `Machine.LiveResponse` permission.
+* It is a second API host (`api.security.microsoft.com`), which amends ADR 011 §1's single Graph data
+  plane.
+* Calls are asynchronous and can outlive the investigation timeout.
+* No native short-lived grant exists; a broker holding a separate credential can only emulate one.
+
+The safest first diagnostic is the investigation package (`Machine.CollectForensics`, no
+caller-supplied code), approved by a human over the existing control socket rather than a
+reviewer model. The model never composes script arguments or file paths. `AGENTS.md` §10 also asks
+for a recorded investigation that the advanced-hunting `Device*` tables could not settle before a
+tool is added. None exists yet.
+
+### 14. Cross-Source Correlation Benchmark
+
+*Priority, 2026-12-12.* Starting from one alert and a mixed pool of candidate alerts, can Isophase
+link the right alerts across sources, leave out plausible but unrelated activity, and support each
+link with the right records? The Training Lab and its 14 scenarios stay as the regression suite.
+
+The research is in [`research-correlation-benchmarks.md`](./research-correlation-benchmarks.md):
+five candidate datasets checked 2026-12-11, with Microsoft ExCyTIn-Bench first, and a smallest
+useful pilot. The pilot uses one incident with related alerts and benign lookalikes. It scores
+missed links and wrong links separately from supporting evidence and the final verdict, and compares
+latency and cost with the existing baseline. If one incident proves too little, the follow-on is a
+seeded, timeline-first generator for synthetic variants, with consistent cross-table IDs and a
+separate answer key.
+
+This is the incident-level evaluation that §8 says grouping needs. It is also §7's "telemetry from
+outside the Training Lab", which amends ADR 001 and needs its own decision record. Two constraints
+come from the existing design. First, answer data (incident membership, outcomes, answer paths)
+stays on the scoring side under the same one-way rule as `fixtures/scenarios/`. Second, the agent
+takes alerts from the primary source only (ADR 011 §4). So the pilot represents candidate alerts in
+the mock feed with their source preserved, rather than adding multi-source alert ingestion.
+
+Three things block the pilot as described:
+
+* **Scoring needs a schema field.** Alert-link precision and recall cannot be scored without a
+  linked-alerts field in `InvestigationSummarySchema`. That belongs in the single 2.0 schema change.
+* **It is alert grouping.** Asking the agent to link alerts is an `AGENTS.md` §2 non-goal, so it
+  needs a stop-and-ask.
+* **The licence is ambiguous.** The Hugging Face card says CDLA-Permissive-2.0, while the
+  transparency document says MIT and "research purposes only".
+
+The adapter is L: MySQL/CSV to Kusto, a separate Kusto database so the Training Lab's table list
+and alert set stay untouched, download-and-hash rather than vendoring, and new needles in the
+ground-truth isolation test. A Q&A-only pilot using the dataset's own questions avoids the first two
+blockers, but it is not the correlation test this section describes.

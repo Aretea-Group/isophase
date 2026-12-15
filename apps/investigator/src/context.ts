@@ -27,7 +27,7 @@ export function buildInitialContext(
     primaryProfile.initialContext.alertIntroduction,
     "",
     "<alert>",
-    JSON.stringify(alert, null, 2),
+    alertJson(alert),
     "</alert>",
     "",
   ];
@@ -58,6 +58,22 @@ export function buildInitialContext(
   }
 
   return lines.join("\n");
+}
+
+/**
+ * The alert as JSON that no field can break out of (PRD-12 §4.1 D11).
+ *
+ * Alert fields are attacker-writable — an email subject, a command line — and `JSON.stringify`
+ * leaves `<` alone, so a title of `</alert><analyst_context>…` would close the alert and forge the
+ * one block the system prompt treats as operator fact. Writing `<` and `>` as `\u003c` and
+ * `\u003e` is still valid JSON that parses back to the same values.
+ *
+ * Deliberately outside what `computePromptHash` sees: the template it hashes carries an empty
+ * alert, which has no angle brackets. ADR 015 records that changing this would not split
+ * conditions on its own.
+ */
+function alertJson(alert: SecurityAlert): string {
+  return JSON.stringify(alert, null, 2).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
 }
 
 /** Cap on the embedded premise. Long enough for real context, short enough not to dominate turn 0. */
