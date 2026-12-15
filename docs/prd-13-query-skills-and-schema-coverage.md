@@ -1,6 +1,6 @@
 # PRD-13 — Query skills and schema coverage
 
-**Status:** Draft — design reviewed 2026-12-15 (two rounds); rewritten the same day around the maintainer's 64-trace pilot, its zero-row breakdown and published failure evidence (§1, G2, G6–G9, D18–D21, Appendix A). The rewrite is not yet reviewed. Awaiting build approval and the answer to §10 Q6.
+**Status:** Draft — design reviewed 2026-12-15 (two rounds); rewritten the same day around the maintainer's 64-trace pilot, its zero-row breakdown and published failure evidence (§1, G2, G6–G9, D18–D21, Appendix A). The rewrite is not yet reviewed. Awaiting build approval.
 **Depth:** Deep — two platform facts the design leans on (the Azure `Usage` table and workspace
 metadata permissions) could not be measured during framing, and the build touches a live tenant
 **Produces:** ADR 016 — Query skills and schema coverage
@@ -133,23 +133,25 @@ fixed in advance of that measurement.
    - **The `first` rule** (skill, Appendix A): 0.13 per investigation. Also a bug fix, ungated.
    - **A column the engine cannot resolve:** the error gets the table's real columns appended,
      closest to the unresolved name first. Made-up columns are worth up to 0.87 per investigation.
-     **This is the gated change (G7).**
+     **This is the change G7 judges.**
    - **A mistyped table name:** the error returns the five closest names, not all 833.
-7. **G7 — A pre-registered benchmark decides the column repair.**
-   - **The bar, set by the user from the pilot.** The column repair ships only if it cuts failed
-     queries per investigation by **at least 0.5**, from 1.33 to 0.83 or below. A smaller gain
-     saves under one call in twenty and is lost in run-to-run noise.
+7. **G7 — The column repair is judged by the next call.**
+   - **What it can change.** The repair only acts *after* a wrong column: the real columns arrive
+     with the error, so the model's next attempt can use them. It cannot change the first attempt,
+     because in 12 of 13 pilot cases the right schema was already in context. So it is judged by
+     what it can change: **after an `unknown_column` error, does the next call to the same source
+     succeed?**
+   - **No effect-size threshold.** The user's decision, 2026-12-15. Arm B must show a higher
+     next-call success after `unknown_column` than arm A, in a one-sided test with the alert as
+     the unit. The size of the effect is reported with its interval, but not gated.
    - **The comparison.** Arm A (today) and arm B run on the same Defender alerts, which must be
      younger than 30 days. That bench is where 13 of the 20 failures happened.
+   - **Offline replay comes first (AC22).** Every recorded unknown-column failure is run through
+     the repair against its table's captured schema. This shows whether the appended list offers
+     the column the model meant.
    - **Harm checks.** No failure class rises significantly, and lab verdict accuracy does not fall
      significantly. A lab bench of the 14 scored scenarios is run for this purpose.
-   - **The cheaper proof first: offline replay (AC22).** Every recorded unknown-column failure is
-     run through the repair against its table's captured schema. This shows whether the appended
-     list would have offered the column the model meant.
-   - **Known risk (§10 Q6).** An appended list can only prevent the *next* failure, a repeat after
-     the first wrong column. It cannot prevent the first one. If repeats are below 0.5 per
-     investigation, the bar is unreachable by design, and the user decides how the repair is
-     judged.
+   - **Reported, not gated:** failed queries per investigation, with the pilot baseline 1.33.
 8. **G8 — Coverage measurably reduces wasted queries live.**
    - **The comparison.** The same live alerts run with coverage off and on: ten Azure alerts and
      ten Defender alerts.
@@ -410,36 +412,25 @@ fixed in advance of that measurement.
     - Defender: a fixed list of live alerts inside the 30-day window, replayed with `--alert`.
       The list is chosen before arm A runs, and covers alerts whose pilot traces held failures
       and alerts whose traces held none.
-  - **Unit and outcome.** The unit is the scenario or alert, and repeated draws only reduce noise
-    within one. The primary outcome is failed queries per investigation, a count. Failed-query
-    rate (failed ÷ calls) is secondary, because arm B may change how many queries are written.
-  - **Sizing, from the pilot.**
-    - **Baseline:** 1.33 failed queries per investigation, SD 1.23, from 15 post-overlay
-      investigations. **δ = 0.5**, the user's bar in G7.
-    - **What independent arms would need:** about 95 investigations per arm, at two-sided α = 0.05
-      and power 0.8 (maintainer's calculation). For comparison:
-
-      | Investigations per arm | 16 | 30 | 50 | 100 |
-      |---|---|---|---|---|
-      | Smallest detectable drop | 1.22 | 0.89 | 0.69 | 0.49 |
-
-    - **Why the paired design needs fewer.** Running the same alerts in both arms removes the
-      between-alert spread. In Phase 0a, K per alert is computed as **K ≥ W / (1.525·δ² − τ²)**
-      (Miller), with W taken from the pilot's within-alert variance. τ is unknown before arm B, so K
-      is taken for τ = 0, 0.25 and 0.5, using the most conservative value that is feasible.
-    - **Capped at the independent-arm figure.** The total stays below roughly 95 investigations per
-      arm.
-    - **If the denominator is ≤ 0 for every τ,** 0.5 is not detectable on this bench. Escalate.
+  - **Unit and outcome.** The unit is the alert or scenario, and repeated draws only reduce noise
+    within one.
+    - **Primary,** for the column repair: per alert, the share of `unknown_column` failures whose
+      next call to the same source succeeds.
+    - **Reported:** failed queries per investigation (pilot baseline 1.33, SD 1.23), the
+      failed-query rate, and every class.
+  - **Run count: a budget, not a computed requirement.** No effect size has been chosen, so no
+    power calculation sets the count.
+    - Before arm A runs, the user fixes K draws per alert, and both arms use it.
+    - The script then reports the smallest effect that K could detect, from the pilot's variance,
+      so the reader knows what a null result can and cannot rule out.
+    - Alerts with no `unknown_column` failure in either arm contribute no unit to the primary test.
     - **Alerts must be younger than 30 days in both arms.** Otherwise about half of the zero-row
       results are expired data, and the arms differ by calendar rather than by code.
-  - **The test.** An exact one-sided sign-flip permutation test on the per-unit mean differences,
-    at α = 0.05.
-    - The cross-check is the number of units that improve, which must be significant under a
-      one-sided sign test. With 14 units that is at least 11.
-    - Harm is tested with the same procedure: per failure class, and on lab per-scenario accuracy.
-      B fails if any class rises, or if accuracy falls, at p < 0.05.
-  - **Pre-registration.** μ, θ, W, the chosen δ, K and the Defender alert list are committed into
-    §6 before arm A runs. No draws are added after results are seen.
+  - **The test.** An exact one-sided sign-flip permutation test on the per-alert differences, at
+    α = 0.05. Harm uses the same procedure per failure class, plus lab per-scenario accuracy: B
+    fails if any class rises, or if accuracy falls, at p < 0.05.
+  - **Pre-registration.** The alert list, K, and the outcome definitions are committed into §6
+    before arm A runs. No draws are added after results are seen.
   - **Content tuning without overfitting.**
     - Rules come from pilot failure kinds seen in at least two units.
     - If a revision is needed after arm B, it is written from the lab scenarios with odd indices
@@ -572,7 +563,7 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
 - D18's classifier, `queryOutcomes`, and `scripts/query-outcomes.ts`, tested on traces captured on
   the maintainer's machine (AC17);
 - classify the pilot traces on the maintainer's machine, and confirm the counts match §1;
-- count the repeat `unknown_column` failures per investigation (Q6);
+- measure arm A's baseline for next-call success after `unknown_column` from the pilot;
 - choose the Defender alert list, all under 30 days old;
 - compute K and commit the pre-registration into §6;
 - tag `bench/pre-skills`, and run arm A on both benches.
@@ -646,17 +637,18 @@ tenant, with the live criteria proven on their output.
 |---|---|---|
 | Units | *alert list pending: alerts under 30 days old* | the 14 scored scenarios |
 | Baseline (failed per investigation) | 1.33, SD 1.23 (pilot, mixed sources) | *pending* |
-| Repeat `unknown_column` failures per investigation (Q6) | *pending* | n/a |
-| δ | **0.5**, the user's bar | n/a |
-| K per unit at τ = 0 / 0.25 / 0.5 | *pending* | same K |
-| Primary test | one-sided sign-flip permutation, α = 0.05 | none |
+| Primary outcome | next-call success after `unknown_column`, per alert | none |
+| K draws per alert (user's budget) | *pending* | same K |
+| Smallest effect K can detect (reported, not a bar) | *pending* | n/a |
+| Primary test | one-sided sign-flip permutation, α = 0.05; no effect-size threshold | none |
 | Harm tests | per class | per class; per-scenario accuracy |
 
 **Results.** Filled in after arms A and B have run.
 
 | Measure | Arm A | Arm B | Verdict |
 |---|---|---|---|
-| Failed queries per investigation (primary) | | | |
+| Next-call success after `unknown_column` (primary) | | | |
+| Failed queries per investigation | | | |
 | Failed-query rate | | | |
 | Per class: `unknown_column`, `syntax`, `tool_argument`, `no_time_column`, … | | | |
 | `zero_rows` per investigation | | | |
@@ -806,11 +798,12 @@ tenant, with the live criteria proven on their output.
 
       _(test: integration, Kusto Emulator plus captured traces)_
 - [ ] **AC18** — Given arms A and B run per D19 at the pre-registered K, When the comparison runs,
-      Then on each bench:
-      - the primary sign-flip test rejects "no reduction" at α = 0.05;
-      - no failure class and no lab accuracy measure shows significant harm.
+      Then:
+      - on the Defender bench, the one-sided sign-flip test finds next-call success after
+        `unknown_column` higher in B, at α = 0.05;
+      - on both benches, no failure class and no lab accuracy measure shows significant harm.
 
-      The verdict, with its p-values, is recorded in §6.
+      The verdict is recorded in §6, with the effect, its interval and the p-values.
       _(test: live, user's machine with a real model; Defender bench on the live tenant)_
 - [ ] **AC19** — Given ten live Azure alerts and ten live Defender alerts, run with coverage off and
       on at a K computed the same way, When compared, Then:
@@ -857,14 +850,9 @@ tenant, with the live criteria proven on their output.
   itself buys, but it does not change this PRD's decision.
 - **Q5** — ~~Do zero rows come from guessed values?~~ Answered by the pilot: 0 of 73. A value-lookup
   aid is a Non-Goal.
-- **Q6** — **How should the column repair be judged if the bar is unreachable?** Appending columns
-  can only prevent repeat failures. Phase 0a counts the repeat `unknown_column` failures per
-  investigation in the pilot. If that count is below 0.5, the user decides between:
-  - shipping the repair on offline replay (AC22) plus no harm;
-  - lowering δ for this change;
-  - adding a change that prevents first attempts.
-
-  No such change is in this PRD, and the evidence offers none that a rule could make.
+- **Q6** — ~~How is the column repair judged?~~ Decided by the user on 2026-12-15: by whether the
+  next call succeeds after a wrong column, with no effect-size bar (G7). The earlier 0.5 bar came
+  from an analysis hand-off and was never the user's decision.
 - **Q7** — ~~Capture real Azure errors with deliberately broken queries?~~ The user decided on
   2026-12-15 not to probe the live system for this. The PRD starts without it:
   - Azure wording the classifier does not recognise falls to `other`, so it is visible, never
@@ -987,7 +975,8 @@ identical across arms: the provider, model, thinking level and limits must not c
 bun scripts/query-outcomes.ts --traces <pilot-trace-dir> --size
 ```
 
-This prints μ, θ, W and K for a given δ. Commit the numbers into §6 together with the Defender
+This prints the pilot's next-call success after `unknown_column`, and the smallest effect a given K
+could detect. Commit the numbers into §6 together with the Defender
 alert list.
 
 **2. Arm A** at `bench/pre-skills`, with K from §6:
