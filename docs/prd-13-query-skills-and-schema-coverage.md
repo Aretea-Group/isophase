@@ -1,6 +1,6 @@
 # PRD-13 — Query skills and schema coverage
 
-**Status:** Draft
+**Status:** Draft — design reviewed 2026-12-15 (two rounds), awaiting build approval
 **Depth:** Deep — two platform facts the design leans on (the Azure `Usage` table and workspace
 metadata permissions) could not be measured during framing, and the build touches a live tenant
 **Produces:** ADR 016 — Query skills and schema coverage
@@ -159,26 +159,35 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
   - `available`: anything not proven `empty` or `inaccessible`.
   - `empty`: by default, no rows at all anywhere the agent could reach. With D10's threshold set,
     no rows newer than the threshold. Per source:
-    - **Defender:** a `take 1` leg per table. Retention is a hard 30 days, so "no rows at all" means
-      none in 30 days.
-    - **Azure:** `Usage` names the candidates, meaning tables with no ingestion recorded in the span
-      `Usage` covers. When that span does not reach back as far as the test requires, each
-      candidate is confirmed directly before it is called empty:
-      - with no threshold, the test reaches back over the table's whole retention, and confirmation
-        is a time-unbounded `take 1`;
-      - with a threshold, the test reaches back over the threshold, and confirmation is the newest
-        row on the table's `timespanColumn`.
+    - **Defender:** one leg per table that reports `count` of `take 1`, filtered to
+      `min(threshold, 30 d)`. Retention is a hard 30 days, so "no rows at all" means none in
+      30 days.
+    - **Azure:** a table is a *candidate* when `Usage` has no record of it newer than the cutoff.
+      The cutoff is the threshold when one is set, and otherwise the whole span `Usage` covers.
+      **`Usage` alone never prunes a table.** Every candidate is confirmed directly:
+      - with no threshold, by a time-unbounded `take 1` leg;
+      - with a threshold, by a `take 1` leg filtered to rows newer than the cutoff on the table's
+        `timespanColumn`.
 
-      The agent's queries carry no time bound, so an unconfirmed candidate may still hold rows the
-      agent can read.
+      A candidate with no `timespanColumn` can still be confirmed as holding no rows at all, but is
+      never pruned by age. If Phase 0 finds per-table retention in `/metadata`, confirmation may be
+      skipped where `Usage`'s span covers it; otherwise it is unconditional. The agent's queries
+      carry no time bound, so an unconfirmed candidate may still hold rows the agent can read.
     - **Mock Sentinel:** a count inside the Kusto Emulator.
+
+    **Every leg returns a row whether or not the table has data.** The shape is
+    `T | … | take 1 | count | extend Table = "T"`. A table is `empty` only when its own leg reports
+    0. A leg that is missing, because `isfuzzy` dropped it or its batch failed, leaves the table
+    `available` (D9).
   - `inaccessible`:
     - Defender: a candidate table that did not resolve. Missing and unlicensed tables are
       indistinguishable there and are reported as one state, "not queryable in this tenant".
     - Azure: a table the metadata response's permissions deny.
 
   A table absent from the source's inventory stays as today: unlisted, with the unknown-table error
-  from G6.
+  from G6. With the flag on, an `inaccessible` name is the exception: `get_security_schema` returns
+  "not queryable in this tenant" for it, without columns and without the unknown-table error. Turn 0
+  has just printed that name.
 - **D9 — Uncertainty errs toward showing.** Any state coverage could not establish is `available`.
   A false "empty" hides evidence. A false "available" only costs a query.
 - **D10 — The empty threshold is configurable.** `INVESTIGATOR_SCHEMA_PRUNE_AFTER` takes an ISO
@@ -189,8 +198,14 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
   Guards on a set threshold:
   - A table with no usable time column is never pruned by age: Azure without `timespanColumn`,
     Defender without `Timestamp`, Mock without a `datetime` column.
-  - When the alert itself is older than the threshold (a re-run, or `--alert`), the age prune is
-    skipped for that investigation.
+  - The age prune is skipped for an investigation when the alert's time is older than the
+    threshold, as with a re-run or `--alert`. The alert's time is `startTimeUtc ?? timeGenerated`.
+    It is also skipped when neither field is present.
+  - Each skip is recorded (D15: `agePrune`).
+
+  The threshold is measured from now, not from the alert. In the unattended watch loop, alerts are
+  minutes old, so the two agree. For an old alert the guard turns the age prune off rather than
+  approximating it.
 - **D11 — Turn-0 shape when the flag is on.** `<available_tables source>` lists only the
   `available` tables, as today one name per line. It is followed by
   `<table_coverage source="…">` with up to two lines, each omitted when empty. When both are
@@ -221,8 +236,12 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
   Azure metadata cache that never expires (`azure.ts:352`) and the Defender schema re-fetch on
   every alert (`harness.ts:172`).
 - **D13 — Failure never blocks.** Any coverage error, 429 or timeout gives today's full name list
-  for that source and records `failed`. A coverage call never fails or delays an investigation
-  beyond a fixed 20-second budget per source.
+  for that source and records `failed`.
+  - **The budget bounds the wait, not the work.** It is 20 seconds per source. When it elapses,
+    the investigation proceeds without coverage, while the shared in-flight call runs on and fills
+    the cache for the next investigation.
+  - **A failure backs off.** A failed call is not cached, and it is not re-issued for 5 minutes, so
+    a 429 is never answered with a full re-confirmation.
 - **D14 — Settings.** `INVESTIGATOR_SCHEMA_COVERAGE` defaults to off, and
   `INVESTIGATOR_SCHEMA_PRUNE_AFTER` defaults to unset.
   - Both are read in `apps/investigator/src/env.ts` and `apps/console/src/env.ts`, and both are
@@ -230,7 +249,7 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
   - They are recorded as `config.schemaCoverage: boolean` and `config.schemaPruneAfter?: string`.
     ADR 008 hashes `config` whole, so both become condition axes without further code.
 - **D15 — Counters, not content, on the per-alert result.** `InvestigationResult` gains
-  `schemaCoverage: { [sourceId]: { outcome: "applied" | "failed" | "off" | "unsupported", available, empty, inaccessible } }`.
+  `schemaCoverage: { [sourceId]: { outcome: "applied" | "failed" | "off" | "unsupported", agePrune?: "applied" | "skipped", available, empty, inaccessible } }`.
   - **Not on `config`.** The condition key hashes `config` whole (`scripts/evaluate/condition.ts`),
     so per-alert counters there would fragment every cell.
   - **`ConditionFields` gains `schemaCoverage`** (`off`, `on`, or `on/<duration>`), so `--compare`
@@ -254,6 +273,9 @@ fails: in 40–56% of measured cases, a relevant skill was never opened.
 - **A3** — In the Training Lab, every table holds data. With the default threshold, flag-on turn 0
   is therefore identical to flag-off, and the lab cannot measure coverage at all. Its value is
   shown live only.
+  - **A threshold does change lab turn 0.** Lab eras span 2019 to 2026, so any realistic threshold
+    prunes tables that hold scored evidence. Scored runs must not set one.
+  - **Rendering is proven another way:** by AC15 against a scripted source.
 
 ### 4.3 Design details
 
@@ -321,8 +343,9 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
   deny list,** today discarded at `azure.ts:41-55`. *Unverified* — AC6 depends on it. Phase 0.
 - **F5 — Defender silently drops unresolvable legs inside `union isfuzzy=true`.** *Verified*
   through PRD-8's live probe and `getSchema` in production since then.
-- **F6 — Defender coverage fits the quota.** A 37-leg `take 1` union, once per hour, fits the tenant
-  CPU quota without throttling a watch loop. *Unverified* — AC7 depends on it. Phase 0.
+- **F6 — Defender coverage fits the quota.** A union of up to 41 legs (`ADVANCED_HUNTING_TABLES`,
+  `defender.ts:83-125`), once per hour, fits the tenant CPU quota without throttling a watch
+  loop. *Unverified* — AC7 depends on it. Phase 0.
   `docs/research-defender-api.md` (45 calls/min, 3 min, 50 MB) and Microsoft's current pages
   (10 min, 64 MB) disagree on the limits.
 
@@ -333,15 +356,19 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
 - compare the `Usage`-derived empty set with a direct **time-unbounded** `take 1` on every table
   `Usage` calls empty (F3);
 - measure the span `Usage` covers against each table's retention;
-- time and cost the batched confirmation over the roughly 820 candidates;
+- time and cost the batched confirmation over the roughly 820 candidates, cold, at the chosen batch
+  size and concurrency;
+- check whether `/metadata` carries per-table retention;
+- run one Basic-plan table as a leg, to see whether it fails its batch or is dropped;
 - dump the metadata fields F4 needs;
-- time the Defender 37-leg unions twice in a row and record quota headers (F6).
+- time the Defender 41-leg unions twice in a row and record quota headers (F6).
 
 Results go into §4.4.
 
 *Exit:* F3, F4 and F6 are `Verified`, or the falsified one is escalated with a replacement.
-**If confirmation over every candidate is too slow or too costly to run hourly, escalate.** D9
-forbids pruning on `Usage` alone wherever its span is shorter than a table's retention.
+**The bar: cold Azure confirmation completes inside D13's 20-second budget.** Otherwise a one-shot
+`investigate` never applies coverage. Missing the bar is an escalation, not a quiet redesign,
+because D8 forbids pruning on `Usage` alone.
 
 **Phase 1 — Skills.**
 - the three `SKILL.md` files, the manifest and frontmatter validation;
@@ -363,7 +390,7 @@ here.
 - the result counters and `evaluate`'s condition field;
 - `failed`-draw handling.
 
-*Exit:* AC5, AC8–AC10 and AC13 green, and `bun run check` green.
+*Exit:* AC5, AC8–AC10, AC13, AC15 and AC16 green, and `bun run check` green.
 
 **Phase 3 — Live proof.** Flag-on investigations against the live workspace and the Defender
 tenant, with the live criteria proven on their output.
@@ -471,9 +498,11 @@ tenant, with the live criteria proven on their output.
 - [ ] **AC13** — Given a connector with cached coverage, When the clock (bun:test `setSystemTime`)
       passes each lifetime, Then:
       - the next request refetches;
-      - a failed fetch is retried on the next request rather than served from cache;
+      - a failed fetch is served neither from cache nor re-issued until its 5-minute backoff ends;
       - concurrent callers share one request;
-      - on Defender, inventory and inaccessible always come from the same response.
+      - on Defender, inventory and inaccessible always come from the same response;
+      - a union response missing a table's leg leaves that table `available`, while a leg
+        reporting 0 makes it `empty`.
 
       _(test: unit)_
 - [ ] **AC14** — Given the Kusto Emulator, When each engine claim the skills state is executed,
@@ -481,9 +510,29 @@ tenant, with the live criteria proven on their output.
       - the default join drops duplicate left rows and `kind=inner` does not;
       - `==` is case-sensitive and `=~` is not;
       - `has` misses a substring that `contains` finds;
-      - `union isfuzzy=true` with `withsource=` names only the tables that resolved.
+      - `union isfuzzy=true` with `withsource=` names only the tables that resolved;
+      - D8's `take 1 | count` leg returns a row with 0 for an empty table.
 
       _(test: integration, Kusto Emulator)_
+- [ ] **AC15** — Given a real Pi `Agent`, a scripted model, and a fixture source whose `getCoverage`
+      returns scripted states, When an investigation starts with the flag on, Then:
+      - turn 0 matches exact expected bytes for each case: both coverage lines; each line alone;
+        neither, with the block omitted; and the threshold wording;
+      - `get_security_schema` appends the `empty` line, and answers an `inaccessible` name with
+        "not queryable in this tenant" rather than the unknown-table error;
+      - the result's counters equal the block;
+      - an alert older than the threshold, or with no time field, records `agePrune: "skipped"` and
+        lists every table;
+      - an analyst premise containing `<table_coverage>` reaches the model stripped.
+
+      _(test: integration, real Pi `Agent`, mocks the model stream and the source)_
+- [ ] **AC16** — Given Mock Sentinel's `/coverage` delayed past the 20-second budget, When two
+      investigations start in sequence, Then:
+      - the first proceeds with `outcome: "failed"`;
+      - the second records `applied`;
+      - Mock Sentinel saw one coverage call between them.
+
+      _(test: integration, real Mock Sentinel with the route delayed)_
 
 ## 10. Open questions
 
