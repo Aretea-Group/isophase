@@ -7,6 +7,7 @@
 **Implements:** PRD-13 — Query skills and schema coverage
 
 **Amends:**
+- `AGENTS.md` §10, narrowly: query errors may gain appended schema facts (§6).
 - ADR 005 §4 ("only table names enter model context"): coverage facts may join them, behind a
   recorded flag.
 - ADR 010 §1: the source capability gains one optional operation, `getCoverage`.
@@ -95,6 +96,22 @@ it reads empty tables as evidence. A second alternative is a semantic coverage t
 mislabels the very tables that hold scored evidence, and the product owner removed it. A second
 alternative, pruning on `Usage` alone, is cheaper. It is rejected because `Usage`'s span can be
 shorter than a table's retention, while the agent's queries can read all of retention.
+
+### 6. Tools repair what rules cannot, by appending facts and never rewriting
+
+A failed query's error keeps the engine's message verbatim. It gains the leading table's real
+columns, closest to the unresolved name first. A mistyped table name in `get_security_schema` gets
+the five closest names back. The `source` argument becomes an enum of the active source ids.
+
+*Why:* the maintainer's pilot of 75 traces is the evidence. After the current guidance, 13 of 20
+failed queries were made-up Defender columns, 11 of them with the correct schema already in
+context and "Only listed columns exist." in the prompt. A published study saw a "never invent
+columns" rule make column errors more frequent. Prompt text does not fix this; the tool can.
+
+*Alternative:* another prompt rule, which is cheaper and keeps the tool output verbatim. It is
+rejected on that evidence. A second alternative is rewriting or "fixing" the query in the tool. It
+is rejected under `AGENTS.md` §10: the model repairs its own query; the tool only reports facts the
+source itself holds.
 
 ## Consequences
 
