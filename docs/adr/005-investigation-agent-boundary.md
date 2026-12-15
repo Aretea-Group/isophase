@@ -224,4 +224,7 @@ completion semantics are untested until a live run.
 - ADR 002 (agent runtime), ADR 003 (contract boundaries), ADR 004 (alert API shape)
 - `@earendil-works/pi-agent-core` 0.84.2 — note `AgentHarness` is unimplemented in this release and
   every method throws `HarnessNotImplemented`; there is also no built-in turn limit, so the max-step
-  ceiling is application-owned via `shouldStopAfterTurn`.
+  ceiling is application-owned via `shouldStopAfterTurn`. Upgraded to 1.1.0 on 2026-12-15: the hook
+  is now `finishTurn`, and the system prompt and tool declarations travel as the transcript's system
+  messages, so mid-run query guidance is appended as a later system message. The ceiling is still
+  ours.

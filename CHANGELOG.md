@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.2](https://github.com/Aretea-Group/isophase/compare/v1.0.1...v1.0.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** upgrade Pi to 1.1 and OpenTUI to 0.9 ([5b31046](https://github.com/Aretea-Group/isophase/commit/5b3104624bee6500f83e4d575e38a0070b894644))
+* **deps:** upgrade Pi to 1.1 and OpenTUI to 0.9 with the minor and patch bumps ([29e733e](https://github.com/Aretea-Group/isophase/commit/29e733ef385c794bec778d13aba43de01c9496bd))
+
 ## [1.0.1](https://github.com/Aretea-Group/isophase/compare/v1.0.0...v1.0.1) (2026-12-15)
 
 

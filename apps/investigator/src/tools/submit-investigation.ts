@@ -18,7 +18,7 @@ import {
  *
  * `terminate: true` is a fast path, not the stop: Pi only honours it when every result in the batch
  * sets it, so a submission issued alongside a parallel query would be ignored. The harness's
- * `shouldStopAfterTurn` is the authoritative stop.
+ * `finishTurn` is the authoritative stop.
  */
 /** Name, description and schema — everything the model sees, hashed by `provenance.ts`. */
 export const SUBMIT_INVESTIGATION = {
