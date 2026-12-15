@@ -219,8 +219,10 @@ error (ADR 005 §1).
 anything this layer emphasises is a playbook smuggled in through formatting. Its description and
 lazy syntax guidance come from the selected query profile, not from this layer.
 
-Web content is untrusted: it returns inside a provenance envelope and the system prompt
-standing-orders it as data rather than instructions (ADR 005 §3).
+Web content is untrusted: it returns inside an escaped provenance envelope and the system prompt
+standing-orders it as data rather than instructions (ADR 005 §3). `web_fetch` opens only URLs this
+investigation's `web_search` returned, every redirect hop is checked for https and a public address,
+and every connector refuses egress-capable KQL beside control commands (ADR 015).
 
 Do not add semantic tools such as `get_user` or `investigate_signin`. Add a tool only when a real
 investigation failure demonstrates the need.

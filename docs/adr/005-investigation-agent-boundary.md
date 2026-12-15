@@ -6,6 +6,9 @@
 **Amended by:** ADR 008 §2 (the run artifact holds per-alert outcomes only); ADR 010 §3, §4
 (query descriptions, argument and lazy context are selected)
 **Extended by:** ADR 006 §2 (run artifact)
+**Amended by:** ADR 015 (§3: unattended publication removed the human adjudication §3 relied on; the
+model may now fetch only search results, every redirect hop is address-checked, envelopes are
+escaped, and egress-capable KQL is refused)
 
 ## Context
 
@@ -102,6 +105,10 @@ worst outcome is a skewed assessment on one alert that a human analyst still adj
 
 The residual is real and accepted: a determined injection can move a single verdict. Runs are
 reviewed against ground truth, so this is observable rather than silent.
+
+> **Amended by ADR 015 (2026-12-12).** PRD-10 made publication unattended and Defender runs are
+> unscored, so both premises above no longer hold on live tenants, and the exposure turned out to
+> include exfiltration through fetched URLs. Framing stays; ADR 015 adds the structural half.
 
 ### 4. Table names at startup, schemas on demand
 
