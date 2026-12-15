@@ -1,6 +1,6 @@
 # PRD-13 — Query skills and schema coverage
 
-**Status:** Draft — design reviewed 2026-12-15 (three rounds; r3 findings applied); rewritten the same day around the maintainer's 64-trace pilot, its zero-row breakdown and published failure evidence (§1, G2, G6–G9, D18–D21, Appendix A). Awaiting build approval and the test environment (F7).
+**Status:** Approved — 2026-12-15, design reviewed 2026-12-15 (three rounds; r3 findings applied) and rebuilt on the maintainer's 64-trace pilot; build approved ("yes approve it, fix AC22 and run prd-build"). The test environment (F7) is still pending.
 **Depth:** Deep — two platform facts the design leans on (the Azure `Usage` table and workspace
 metadata permissions) could not be measured during framing, and the build touches a live tenant
 **Produces:** ADR 016 — Query skills and schema coverage
@@ -890,7 +890,7 @@ Defender tenant, with the live criteria proven on their output.
         when one can be paired.
 
       The rank distribution and the share of cases with a pairing are recorded in §6.
-      _(test: unit over captured local data; skipped when absent)_
+      _(test: unit, over captured local data; skipped when absent)_
 - [ ] **AC23** — Given a scripted source with 30-day retention and an alert 40 days old, When an
       investigation starts with coverage on, Then turn 0 carries D21's notice and the result
       records `retentionNotice: true`. And Given an alert 10 days old, Then there is no notice.
