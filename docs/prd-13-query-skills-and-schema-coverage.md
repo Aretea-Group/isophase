@@ -699,6 +699,44 @@ Defender tenant, with the live criteria proven on their output.
 | Primary test | one-sided sign-flip permutation, α = 0.05; no effect-size threshold | none |
 | Harm tests | per class | per class; per-scenario accuracy |
 
+The Defender column is not run: §12 A2 replaced its comparison with "ship as low-risk".
+
+**Lab harm check — pre-registered 2026-12-15, before either arm ran.** The user's instruction was
+"Run it", with K = 3 as proposed in chat.
+- **Arms.**
+  - **A** is `bench/pre-skills`, a local tag on `main` at `fbcacac`.
+  - **B** is this branch, run with `INVESTIGATOR_SCHEMA_COVERAGE=false`.
+  - Each arm runs from its own checkout through `bun run investigate --alert <id>`, with its own
+    runs and trace directories under `.data/bench-prd13/`.
+- **Units.** The 14 scenarios in `fixtures/benchmark-map.generated.json`, each by its starting
+  alert, in that file's order.
+- **K = 3** draws per scenario per arm, so 84 investigations. No draws are added after results are
+  seen.
+- **Interleaving.**
+  - The draw is the outer loop and the scenario the inner one; A runs, then B, for each pair.
+  - Two lanes run at once: scenarios 1–7 and 8–14.
+  - Both arms hit one Mock Sentinel at `localhost:8787`, over the corpus as bootstrapped.
+- **Held fixed** in both arms:
+  - `openai/gpt-5.6-luna`, thinking `medium`, 50 turns, a 600 s timeout;
+  - `INVESTIGATOR_TRACE=true`, and the `.env` web-search setting.
+- **Harm tests.** Each test is one-sided: it asks whether B is worse. Each uses the exact sign-flip
+  permutation test (`signFlipPValue`) on the 14 per-scenario differences, B − A.
+  - **Accuracy.** The per-scenario cell score from `bun run evaluate --runs <arm dir>`: the Brier
+    score, with failed draws at the base rate as `evaluate` scores them.
+  - **Per failure class.** Mean count per investigation, per scenario, for every failure class
+    observed at least once in either arm. A class seen in neither arm is reported and not tested.
+  - **Holm correction** runs across this whole family at α = 0.05. AC18's harm clause holds when no
+    corrected test is significant.
+- **"Lower in B".** The `tool_argument` and `reserved_word` clause is read on totals over all draws:
+  B's total must be strictly below A's. The sign-flip p is reported, not gated. If A's total is 0,
+  the clause is reported as untestable rather than passed.
+- **Reported only:**
+  - failed queries per investigation and the failed-query rate;
+  - `zero_rows` and `truncated` per investigation;
+  - turns, query calls and cost per investigation;
+  - band accuracy;
+  - failed or timed-out draws.
+
 **Results.** Filled in after arms A and B have run.
 
 | Measure | Arm A | Arm B | Verdict |
