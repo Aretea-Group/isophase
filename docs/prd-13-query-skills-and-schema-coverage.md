@@ -1,6 +1,6 @@
 # PRD-13 — Query skills and schema coverage
 
-**Status:** Draft — design reviewed 2026-12-15 (two rounds); rewritten the same day around the maintainer's 64-trace pilot, its zero-row breakdown and published failure evidence (§1, G2, G6–G9, D18–D21, Appendix A). The rewrite is not yet reviewed. Awaiting build approval and answers to §10 Q6–Q7.
+**Status:** Draft — design reviewed 2026-12-15 (two rounds); rewritten the same day around the maintainer's 64-trace pilot, its zero-row breakdown and published failure evidence (§1, G2, G6–G9, D18–D21, Appendix A). The rewrite is not yet reviewed. Awaiting build approval and the answer to §10 Q6.
 **Depth:** Deep — two platform facts the design leans on (the Azure `Usage` table and workspace
 metadata permissions) could not be measured during framing, and the build touches a live tenant
 **Produces:** ADR 016 — Query skills and schema coverage
@@ -589,8 +589,6 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
 - check whether `/metadata` carries per-table retention;
 - run one Basic-plan table as a leg, to see whether it fails its batch or is dropped;
 - dump the metadata fields F4 needs;
-- with the owner's go-ahead (Q7), capture the error wording of a few deliberately broken,
-  read-only queries;
 - time the Defender 41-leg unions twice in a row and record quota headers (F6).
 
 Results go into §4.4.
@@ -800,7 +798,8 @@ tenant, with the live criteria proven on their output.
       When `scripts/query-outcomes.ts` classifies them,
       Then:
       - every pilot category in §1 lands in its D18 class;
-      - Azure, Defender and Mock message formats each classify correctly;
+      - Defender and Mock message formats each classify correctly, and unknown Azure wording
+        lands in `other` (Q7);
       - pre-`574f66c` traces using `kql` are read;
       - for a fresh emulator run, `InvestigationResult.queryOutcomes` equals the script's count from
         the same run's trace.
@@ -866,10 +865,12 @@ tenant, with the live criteria proven on their output.
   - adding a change that prevents first attempts.
 
   No such change is in this PRD, and the evidence offers none that a rule could make.
-- **Q7** — **Capturing real Azure errors.** No real Azure Monitor Logs error appears in the traces,
-  so the classifier is untested on real Sentinel. Phase 0b would run a handful of deliberately
-  broken, read-only queries against the live workspace to capture the real wording. That needs
-  the owner's go-ahead.
+- **Q7** — ~~Capture real Azure errors with deliberately broken queries?~~ The user decided on
+  2026-12-15 not to probe the live system for this. The PRD starts without it:
+  - Azure wording the classifier does not recognise falls to `other`, so it is visible, never
+    silently mislabelled.
+  - Real Azure errors will arrive in ordinary live traces, and the classifier is tuned on them
+    then. That tuning is not a gate for this PRD.
 
 ## 11. References
 
