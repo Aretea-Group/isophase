@@ -1,10 +1,10 @@
 # PRD-13 — Query skills and schema coverage
 
-**Status:** Draft — design reviewed 2026-12-15 (two rounds); rewritten the same day around the maintainer's 64-trace pilot, its zero-row breakdown and published failure evidence (§1, G2, G6–G9, D18–D21, Appendix A). The rewrite is not yet reviewed. Awaiting build approval.
+**Status:** Draft — design reviewed 2026-12-15 (three rounds; r3 findings applied); rewritten the same day around the maintainer's 64-trace pilot, its zero-row breakdown and published failure evidence (§1, G2, G6–G9, D18–D21, Appendix A). Awaiting build approval and the test environment (F7).
 **Depth:** Deep — two platform facts the design leans on (the Azure `Usage` table and workspace
 metadata permissions) could not be measured during framing, and the build touches a live tenant
 **Produces:** ADR 016 — Query skills and schema coverage
-**Amends:** ADR 005 §4 (coverage facts join table names in turn-0 context), ADR 010 §1 (one optional
+**Amends:** `AGENTS.md` §10 (query errors may gain appended schema facts), ADR 005 §4 (coverage facts join table names in turn-0 context), ADR 010 §1 (one optional
 operation joins the source capability); delivers roadmap §3's "A KQL skill" and "Schema discovery
 at investigation start" v0
 
@@ -87,10 +87,14 @@ So most of the gain is expected from the tools, and the skill text is kept to th
 supports. The zero-row breakdown is direct evidence for the coverage half: expired data and empty
 tables explain 59 of 73 zero-row results, and invented values explain none.
 
-**The outcome this PRD is judged on** is fewer failed queries per investigation, at no cost in
-verdict accuracy and with no failure kind getting worse. That is measured by a benchmark whose pass
-bar is computed from a pilot and written into §6 before the comparison runs (G7). No threshold is
-fixed in advance of that measurement.
+**The outcome this PRD is judged on** is better queries, measured three ways, with no failure class
+getting worse and no loss of verdict accuracy:
+- **Column repair (G7):** the call after a wrong column succeeds more often.
+- **Bug fixes (`source` enum, `first`):** their failure classes disappear.
+- **Coverage and retention (G8):** fewer queries are wasted on empty tables and expired data.
+
+The run budget and the decision rules are committed in §6 before any comparison runs. No
+effect-size threshold is set.
 
 ## 2. Goals
 
@@ -133,25 +137,38 @@ fixed in advance of that measurement.
    - **The `first` rule** (skill, Appendix A): 0.13 per investigation. Also a bug fix, ungated.
    - **A column the engine cannot resolve:** the error gets the table's real columns appended,
      closest to the unresolved name first. Made-up columns are worth up to 0.87 per investigation.
-     **This is the change G7 judges.**
+     **This is the change G7 judges.** The other three changes are checked by their classes
+     falling to zero, or near it, in arm B.
    - **A mistyped table name:** the error returns the five closest names, not all 833.
 7. **G7 — The column repair is judged by the next call.**
    - **What it can change.** The repair only acts *after* a wrong column: the real columns arrive
      with the error, so the model's next attempt can use them. It cannot change the first attempt,
-     because in 12 of 13 pilot cases the right schema was already in context. So it is judged by
-     what it can change: **after an `unknown_column` error, does the next call to the same source
-     succeed?**
-   - **No effect-size threshold.** The user's decision, 2026-12-15. Arm B must show a higher
-     next-call success after `unknown_column` than arm A, in a one-sided test with the alert as
-     the unit. The size of the effect is reported with its interval, but not gated.
-   - **The comparison.** Arm A (today) and arm B run on the same Defender alerts, which must be
-     younger than 30 days. That bench is where 13 of the 20 failures happened.
-   - **Offline replay comes first (AC22).** Every recorded unknown-column failure is run through
-     the repair against its table's captured schema. This shows whether the appended list offers
-     the column the model meant.
-   - **Harm checks.** No failure class rises significantly, and lab verdict accuracy does not fall
-     significantly. A lab bench of the 14 scored scenarios is run for this purpose.
-   - **Reported, not gated:** failed queries per investigation, with the pilot baseline 1.33.
+     because in 12 of 13 pilot cases the right schema was already in context.
+   - **The event** is a failing turn: an assistant turn in which at least one `query_security_data`
+     call failed with `unknown_column`. Calls fired in parallel within that turn were written before
+     any error was seen, so they are part of the event and not its follow-up.
+   - **The follow-up** is the first `query_security_data` call in a *later* turn to the same source
+     with the same leading table. The outcome is whether that call succeeded. A failing turn with no
+     such follow-up is counted as "abandoned" and reported separately.
+   - **The test.** Per alert, B's success share is compared with A's in a one-sided sign-flip test,
+     α = 0.05, over the alerts that have a failing turn in both arms ("informative alerts").
+     - That test cannot reach significance with fewer than 5 informative alerts (2⁻⁴ > 0.05). §6
+       pre-registers the minimum as 8.
+     - Fewer than 8 is a shortfall, not a failure: the arms are extended once, by the same number of
+       draws for every alert, before anyone looks at the outcome. If the minimum is still missed,
+       the result is "inconclusive".
+   - **What each result means** (fixed before arm B runs):
+     - *Significant improvement and no harm:* ship.
+     - *Inconclusive, or not significant, and no harm:* ship. The repair only appends facts the
+       source reported, so it is judged as low-risk. AC22's replay is then the evidence that the
+       appended list offers the right column.
+     - *Any significant harm:* do not ship the repair.
+   - **The comparison.** Arm A (`bench/pre-skills`) and arm B (Phase 2 head) run interleaved, in
+     the same session, on the same Defender alerts younger than 30 days. That bench is where 13 of
+     the 20 failures happened.
+   - **Harm checks,** with Holm correction across all harm tests: no failure class rises, and lab
+     per-scenario verdict accuracy does not fall. The 14 scored lab scenarios are run for this.
+   - **Reported, not gated:** failed queries per investigation, against the pilot baseline of 1.33.
 8. **G8 — Coverage measurably reduces wasted queries live.**
    - **The comparison.** The same live alerts run with coverage off and on: ten Azure alerts and
      ten Defender alerts.
@@ -160,7 +177,7 @@ fixed in advance of that measurement.
      procedure, with the alert as the unit.
    - **No hidden evidence.** No table Phase 0b proved to hold data is missing from turn 0.
    - **Expired data is flagged before the first query (D21).** In the pilot, 40 of 73 zero-row
-     results came from alerts past retention.
+     results came from alerts past retention. AC24 measures it on expired alerts.
 9. **G9 — Every run records its query outcomes.** Each run artifact carries per-class counts of
    query outcomes, in classes taken from the pilot. A script derives the same counts from traces,
    including traces written before this PRD.
@@ -366,92 +383,107 @@ fixed in advance of that measurement.
   - **Failed draws are reported, not mixed in.** A flag-on draw whose coverage `failed` saw
     flag-off context. `evaluate` counts such draws per cell and leaves them out of the cell's
     scores.
-- **D16 — Tool repairs ship unflagged, in Phase 1.** Tool-result text is not hashed, so D20's
-  repairs land in the same phase as D6's hash move.
-  - **The benchmark's arm B runs at Phase 1 exit,** with coverage off. Phase 2 leaves the flag-off
-    agent view byte-identical (AC10), so arm B's numbers stay valid for the release.
-  - **No other scored run is taken** between Phase 1 and Phase 2 exit.
-  - **The release is tagged only after Phase 2.**
+- **D16 — One hash move, one condition, and the benchmark runs on the release candidate.**
+  - **Phase 1 lands everything that changes the agent's view:**
+    - D20's repairs;
+    - the skills;
+    - D6's hash change, including the coverage templates;
+    - the D20 repair constants (the `Columns of` template and its ordering) in `computePromptHash`;
+    - the `config.schemaCoverage` and `config.schemaPruneAfter` fields, recorded from Phase 1 on.
+  - **Phase 2 adds behaviour only behind the flag.** Its exit checks that `computePromptHash()` and
+    a flag-off `conditionOf` equal Phase 1's (AC10). If they do not, the hash change is re-done and
+    re-recorded before any benchmark run.
+  - **The benchmark (Phase 3) runs at Phase 2's head,** so arm B is the release candidate. The
+    release is tagged after it.
 - **D17 — ADR 016** records D2–D4 (skills mechanism), D7–D9 (coverage boundary) and D20 (tool repairs).
-- **D18 — Query outcomes are classified and counted.** The classes follow the pilot's categories:
+- **D18 — Query outcomes are classified and counted.**
+  - **What is classified.** The classifier reads the engine's message *before* D20's appended text
+    (in traces, it strips the `Columns of` suffix), plus the query text. It extracts the name from
+    `named '…'`.
+  - **The classes.** Pilot counts were checked against the 46 captured cases (106 occurrences):
 
-  | Class | Detected by | Pilot (64 traces) |
-  |---|---|---|
-  | `ok` | rows returned | 635 calls succeeded in all |
-  | `zero_rows` | zero rows | 73 of 147 post-overlay successes |
-  | `truncated` | connector truncation or the result-size budget fired | 12 post-overlay |
-  | `unknown_column` | "Failed to resolve scalar expression", or a column-named "table or column expression" | 30 |
-  | `unknown_table` | "Failed to resolve table or column expression" for the leading table | 1 |
-  | `syntax` | "Syntax error", `SYN…`, or a parse error; includes keywords used as names | 4 (`first`) |
-  | `no_time_column` | an unknown-column error on `TimeGenerated` or `Timestamp` | 40 |
-  | `tool_argument` | the tool rejected its arguments, e.g. an unknown `source` | 4 |
-  | `refused` | an ADR 015 or control-command refusal | 0 |
-  | `timeout` | the request aborted or timed out (`unreachable` with status 0) | 0 |
-  | `throttled` | `rate_limited` or 429 | 0 |
-  | `other` | anything else | |
+    | Class | Rule | Pilot |
+    |---|---|---|
+    | `ok` | rows returned | |
+    | `zero_rows` | zero rows, or an aggregate without `by` returning one row of zeros | 73 + 18 post-overlay |
+    | `truncated` | connector truncation or the result-size budget fired | 12 post-overlay |
+    | `no_time_column` | "Failed to resolve (scalar / column or scalar / table or column) expression named 'X'" with X = `TimeGenerated` or `Timestamp` | 41 |
+    | `unknown_column` | the same message, with any other identifier X that is not the query's leading table | 29 |
+    | `unknown_table` | the same message, with X equal to the query's leading table | 1 |
+    | `wildcard_argument` | `SEM0206`, or "Missing expression", where the query uses `*` as an argument (`tostring(*)`, `where * …`, `project …, *`) | 27 |
+    | `reserved_word` | "needs to be bracketed", or "could not be parsed at '<keyword>'" | 4 |
+    | `syntax` | any other parse error, or a resolve message whose X is not an identifier (e.g. `count()`) | 0 |
+    | `tool_argument` | today's source-routing rejection, or Pi's "Validation failed for tool" | 4 |
+    | `refused` | an ADR 015 or control-command refusal | 0 |
+    | `timeout` | aborted or timed out (`unreachable` with status 0) | 0 |
+    | `throttled` | `rate_limited` or 429 | 0 |
+    | `other` | anything else, including unrecognised Azure wording (§10 Q7) | 0 |
 
-  `zero_rows` and `truncated` are tracked but are **not** failures. Every class from
-  `unknown_column` down is a failure.
-  - **Matching on message text.** Matching on a leading engine code works only on Mock Sentinel.
-    Azure joins its messages and drops the code, and Defender always says `BadRequest`. So the
-    classifier matches message text first and connector code second.
+    The failure classes sum to 106. `zero_rows` and `truncated` are tracked but not failures.
   - **Old traces.** The trace reader accepts the pre-`574f66c` argument name `kql` as well as
     `query`.
   - **Where it is recorded.** Counts go on `InvestigationResult.queryOutcomes`. These are counters,
-    not content (ADR 008), and they sit outside `config`.
-  - **The agent never sees the classification,** so D18 ships ahead of Phase 1 without moving the
-    hash.
-  - **Traces.** `scripts/query-outcomes.ts` applies the same classifier to traces.
+    not content (ADR 008), and they sit outside `config`. The agent never sees the classification.
+  - **Traces.** `scripts/query-outcomes.ts` applies the same classifier to traces, and computes G7's
+    failing-turn and follow-up outcome.
 - **D19 — The benchmark protocol, set before the comparison runs.**
-  - **Arms.** Arm A is the commit tagged `bench/pre-skills`. Arm B is the frozen Phase 1 commit.
-    Coverage is off in both.
+  - **Arms.** Arm A is the commit tagged `bench/pre-skills`, which is today's `main`. Arm B is
+    Phase 2's head (D16). Coverage is off in both. The arms run **interleaved**: alert by alert,
+    draw by draw, A then B, in one session, so neither arm sees a different calendar or quota
+    state.
   - **Held fixed.** The provider, model, thinking level, limits, corpus and
     `INVESTIGATOR_TRACE=true`.
   - **Two benches:**
     - the lab: the 14 scored scenarios' starting alerts;
-    - Defender: a fixed list of live alerts inside the 30-day window, replayed with `--alert`.
-      The list is chosen before arm A runs, and covers alerts whose pilot traces held failures
-      and alerts whose traces held none.
+    - Defender: a fixed list of live alerts younger than 30 days, replayed with `--alert`. The pilot
+      alerts have all aged out, so the list is new. It is chosen before either arm runs.
   - **Unit and outcome.** The unit is the alert or scenario, and repeated draws only reduce noise
     within one.
-    - **Primary,** for the column repair: per alert, the share of `unknown_column` failures whose
-      next call to the same source succeeds.
+    - **Primary,** for the column repair: G7's per-alert success share after a failing turn.
     - **Reported:** failed queries per investigation (pilot baseline 1.33, SD 1.23), the
       failed-query rate, and every class.
   - **Run count: a budget, not a computed requirement.** No effect size has been chosen, so no
     power calculation sets the count.
-    - Before arm A runs, the user fixes K draws per alert, and both arms use it.
-    - The script then reports the smallest effect that K could detect, from the pilot's variance,
-      so the reader knows what a null result can and cannot rule out.
-    - Alerts with no `unknown_column` failure in either arm contribute no unit to the primary test.
+    - Before either arm runs, the user fixes K draws per alert, and both arms use it.
+    - The list size and K are chosen so the expected number of informative alerts reaches G7's
+      minimum of 8. The pilot rate is about 13 failing calls per 15 investigations; the pilot
+      traces give the failing-turn rate in Phase 0a.
+    - The script also reports the smallest effect that K could detect, using the follow-up
+      variance measured on the pilot traces in Phase 0a, so a null result is read correctly.
     - **Alerts must be younger than 30 days in both arms.** Otherwise about half of the zero-row
       results are expired data, and the arms differ by calendar rather than by code.
   - **The test.** An exact one-sided sign-flip permutation test on the per-alert differences, at
-    α = 0.05. Harm uses the same procedure per failure class, plus lab per-scenario accuracy: B
-    fails if any class rises, or if accuracy falls, at p < 0.05.
+    α = 0.05. Harm uses the same procedure per failure class, plus lab per-scenario accuracy, with
+    Holm correction across all harm tests on both benches.
   - **Pre-registration.** The alert list, K, and the outcome definitions are committed into §6
-    before arm A runs. No draws are added after results are seen.
-  - **Content tuning without overfitting.**
-    - Rules come from pilot failure kinds seen in at least two units.
-    - If a revision is needed after arm B, it is written from the lab scenarios with odd indices
-      and checked on the even ones, then the halves swap (two-fold cross-fitting). It is frozen by
-      commit before any gating draw.
-    - A revision never answers one scenario: AC4 holds throughout.
+    before either arm runs. No draws are added after results are seen.
+  - **Content revisions after the benchmark** are written from the failure classes and never answer
+    one scenario (AC4). A revised arm B is re-run in full on fresh draws, interleaved with arm A,
+    before it counts.
 - **D20 — Tool-level repairs, appended and never rewritten.**
-  - **Unknown columns.** When the engine reports an unresolved name, `query_security_data` throws
-    the connector's message unchanged, then appends `Columns of <table>: …`. The list is the
-    table's real columns from the cached schema, closest to the unresolved name first by edit
-    distance, at most 40.
-    - The table is the query's leading table, found by the same leading-table rule the console
-      uses.
-    - When no table can be identified, nothing is appended.
+  - **Unknown columns.** When the classifier says `unknown_column` or `no_time_column`,
+    `query_security_data` throws the connector's message unchanged, then appends
+    `Columns of <table>: …`.
+    - **The list.** Every real column from the cached schema, closest to the unresolved name first
+      by edit distance. There is no cap: Defender's widest tables are about 100 columns, a few
+      hundred tokens.
+    - **The table** is the query's leading table, found by a statement-aware rule in
+      `packages/sentinel-client/src/query-text.ts`. It skips `let …;` statements and comments. The
+      console's line-based rule in `apps/console/src/view/activity.ts` may adopt it later; nothing
+      here depends on the console.
+    - **No list** when no table can be identified, or when the name is not an identifier (such as
+      `count()`).
   - **Unknown table names in `get_security_schema`:** the five closest names (G6).
-  - **`source` on both security tools:** a TypeBox enum of the active source ids. Pi then returns
-    a wrong value to the model as a correctable validation error (ADR 005 §1).
+  - **`source` on both security tools:** a TypeBox enum of the active source ids.
+    - The parameter's description also lists the ids. Pi 1.1's validation error ("must be equal to
+      one of the allowed values") does not name them.
+    - The description is part of the tool schema, so it is hashed.
+  - **Hashed.** The repair template, its ordering rule and the five-name limit are hashed by
+    `computePromptHash` (D16).
   - **How this squares with `AGENTS.md` §10.** §10's "errors propagate untouched" still holds: the
     native diagnostic is never edited. Schema names are facts the source reported, not
-    interpretation. The appended text is tool output and is not hashed, so D20 ships in Phase 1,
-    inside the one hash move (D16), and ADR 016 §6 records it.
+    interpretation. Phase 1 amends §10's paragraph and the comment at
+    `query-security-data.ts:94-101` to say so, and ADR 016 §6 records it.
 
 - **D21 — A retention notice when the alert predates the data.**
   - **When it fires.** With coverage on, a source whose retention is known gets one line in its
@@ -463,6 +495,7 @@ fixed in advance of that measurement.
     finds per-table retention in `/metadata`. Otherwise Azure gets no notice.
   - **What it does not do.** It never blocks the investigation and never removes a table: an
     analyst can still have a reason to look.
+  - **It needs no coverage call.** It renders with the flag on even when coverage `failed`.
   - **Recorded.** The notice is counted in D15 as `retentionNotice: true`, and its template is
     hashed under D6.
 
@@ -471,12 +504,10 @@ fixed in advance of that measurement.
 - **A1** — Removing about 820 empty table names from turn 0 reduces queries against empty tables
   and does not hide evidence the agent needed. *Tested by AC6 and §6.*
 - **A2** — The pilot's failure mix carries over to arm A at a fixed model. The pilot mixes
-  overlay versions, models and dates. *Checked when arm A's classes come in. A different mix is
-  recorded and the classes are kept; the sizing in §6 is then recomputed from arm A only for the
-  harm tests, never for the primary gate.*
+  overlay versions, models and dates. *Checked when arm A's classes come in; a different mix is
+  recorded, and the pre-registered rules stand unchanged.*
 - **A4** — Appending real columns to an unknown-column error makes the next call succeed more often
-  than today's roughly 70% next-call recovery. That figure is pooled over all classes. *Measured in
-  arm B by class.*
+  than arm A, with the follow-up defined in G7. *Measured in Phase 3.*
 - **A3** — In the Training Lab, every table holds data. With the default threshold, flag-on turn 0
   is therefore identical to flag-off, and the lab cannot measure coverage at all. Its value is
   shown live only.
@@ -499,7 +530,7 @@ fixed in advance of that measurement.
   So arm B's difference from arm A is mainly D20's tool repairs, and the benchmark measures them
   together.
 - **Not added:** a "never invent columns, Defender differs from your memory" rule. The pilot shows
-  the existing rule did not hold in 11 of 13 cases, and a published study saw such a rule make
+  the existing rule did not hold in 12 of 13 cases, and a published study saw such a rule make
   column errors more frequent. D20 answers this instead.
 - **Held-back candidates,** added only when arm A or arm B traces show the kind in at least two
   units:
@@ -567,15 +598,15 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
 ## 5. Phasing
 
 **Phase 0a — Classifier, pilot and pre-registration.**
-- D18's classifier, `queryOutcomes`, and `scripts/query-outcomes.ts`, tested on traces captured on
-  the maintainer's machine (AC17);
-- classify the pilot traces on the maintainer's machine, and confirm the counts match §1;
-- measure arm A's baseline for next-call success after `unknown_column` from the pilot;
-- choose the Defender alert list, all under 30 days old;
-- compute K and commit the pre-registration into §6;
-- tag `bench/pre-skills`, and run arm A on both benches.
+- D18's classifier, `queryOutcomes`, the statement-aware leading-table rule, and
+  `scripts/query-outcomes.ts`, tested on the captured cases in `.data/` (AC17);
+- classify the pilot traces in the test environment, and confirm the totals match §1;
+- measure from the pilot: the failing-turn rate per investigation, and the follow-up success and
+  its variance;
+- choose the Defender alert list (all under 30 days old), the lab draws and K;
+- commit the pre-registration into §6, and tag `bench/pre-skills` at today's `main`.
 
-*Exit:* AC17 green, §6's pre-registration committed, and arm A's runs complete.
+*Exit:* AC17 green, and §6's pre-registration committed.
 
 **Phase 0b — Live probe.** Against the live Azure workspace and the Defender tenant
 `probe:defender` already uses:
@@ -596,17 +627,16 @@ Results go into §4.4.
 `investigate` never applies coverage. Missing the bar is an escalation, not a quiet redesign,
 because D8 forbids pruning on `Usage` alone.
 
-**Phase 1 — Skills and tool repairs.**
+**Phase 1 — Skills, tool repairs and the one hash move.**
 - the three `SKILL.md` files, the manifest and frontmatter validation;
-- profile `skills` lists, section injection, and the hash change including D6's coverage
-  templates;
-- D20's repairs: unknown columns, unknown tables, and the `source` enum;
+- profile `skills` lists, section injection, and the hash change (D6, D16);
+- D20's repairs, the `source` enum with its description, and the `AGENTS.md` §10 amendment;
+- the `config.schemaCoverage` and `config.schemaPruneAfter` fields;
 - legacy removal;
-- the leak guard (AC4) and the engine-claim test (AC14).
+- the leak guard (AC4, a test under `scripts/`) and the engine-claim test (AC14).
 
 *Exit:* AC1–AC4, AC11, AC14 and AC20–AC22 green, `bun run check` green, and the new prompt hash
-recorded here. Then freeze the commit and run arm B on both benches. **The phase closes only when
-AC18, the pre-registered gate, is green** or has been escalated.
+recorded here.
 
 **Phase 2 — Coverage.**
 - the contract;
@@ -617,12 +647,19 @@ AC18, the pre-registered gate, is green** or has been escalated.
 - the result counters and `evaluate`'s condition field;
 - `failed`-draw handling.
 
-*Exit:* AC5, AC8–AC10, AC13, AC15, AC16 and AC23 green, and `bun run check` green.
+*Exit:* AC5, AC8–AC10, AC13, AC15, AC16 and AC23 green, `bun run check` green, and the prompt hash
+and flag-off condition key unchanged from Phase 1 (AC10).
 
-**Phase 3 — Live proof.** Flag-on investigations against the live workspace and the Defender
-tenant, with the live criteria proven on their output.
+**Phase 3 — Benchmark.** Arms A and B interleaved on both benches per D19, in the test
+environment.
 
-*Exit:* AC6, AC7, AC12 and AC19 green, plus the §6 live numbers.
+*Exit:* AC18 recorded in §6 with the G7 verdict: ship, ship as low-risk, or do not ship the column
+repair. Bug-fix classes are at or near zero in arm B.
+
+**Phase 4 — Live coverage proof.** Flag-on investigations against the live workspace and the
+Defender tenant, with the live criteria proven on their output.
+
+*Exit:* AC6, AC7, AC12, AC19 and AC24 green, plus the §6 live numbers.
 
 ## 6. Success criteria / Metrics
 
@@ -636,17 +673,19 @@ tenant, with the live criteria proven on their output.
 | Zero-row successes | not recorded | 73 of 147: 40 expired, 19 empty table, 8 undetermined, 4 wrong table, 2 clean |
 | Truncated successes | not recorded | 12 |
 | Aggregate rows of zeros | not recorded | 18 |
-| Next-call recovery after a failure | 75 of 106 | not recorded |
+| Next-call recovery after a failure | 75 of 106, pooled over classes | G7's follow-up measured in Phase 0a |
 
-**Pre-registration.** Completed in Phase 0a and committed before arm A runs.
+**Pre-registration.** Completed in Phase 0a and committed before either arm runs.
 
 | Item | Defender bench (primary) | Lab bench (harm only) |
 |---|---|---|
 | Units | *alert list pending: alerts under 30 days old* | the 14 scored scenarios |
 | Baseline (failed per investigation) | 1.33, SD 1.23 (pilot, mixed sources) | *pending* |
-| Primary outcome | next-call success after `unknown_column`, per alert | none |
+| Primary outcome | G7: follow-up success after a failing turn, per alert | none |
+| Minimum informative alerts | **8**; one extension on shortfall, then "inconclusive" | n/a |
 | K draws per alert (user's budget) | *pending* | same K |
 | Smallest effect K can detect (reported, not a bar) | *pending* | n/a |
+| Harm correction | Holm, across all harm tests on both benches | same |
 | Primary test | one-sided sign-flip permutation, α = 0.05; no effect-size threshold | none |
 | Harm tests | per class | per class; per-scenario accuracy |
 
@@ -735,9 +774,13 @@ tenant, with the live criteria proven on their output.
 - [ ] **AC9** — Given a watch loop over Mock Sentinel investigating two alerts within an hour, When
       the second investigation starts, Then no coverage or schema request reaches Mock Sentinel.
       _(test: integration, Kusto Emulator)_ Expiry is AC13's job.
-- [ ] **AC10** — Given the flag off, When an investigation runs, Then turn 0 and successful
-      `get_security_schema` output are byte-identical to a golden captured from the pre-PRD
-      commit. And Given runs with the flag on and off, When `evaluate` groups them, Then:
+- [ ] **AC10** — Given the flag off, When an investigation runs, Then:
+      - turn 0 and successful `get_security_schema` output are byte-identical to a golden captured
+        from the pre-PRD commit;
+      - at Phase 2 exit, `computePromptHash()` and a flag-off `conditionOf` equal the values
+        recorded at Phase 1 exit.
+
+      And Given runs with the flag on and off, When `evaluate` groups them, Then:
       - they fall in different conditions;
       - `--compare` names `schemaCoverage` as the difference;
       - a flag-on draw with outcome `failed` is counted but left out of its cell's scores.
@@ -796,7 +839,9 @@ tenant, with the live criteria proven on their output.
 
       When `scripts/query-outcomes.ts` classifies them,
       Then:
-      - every pilot category in §1 lands in its D18 class;
+      - every captured case lands in its D18 class, and the failure classes sum to 106;
+      - classification ignores a `Columns of` suffix, and a Pi "Validation failed for tool" message
+        is `tool_argument`;
       - Defender and Mock message formats each classify correctly, and unknown Azure wording
         lands in `other` (Q7);
       - pre-`574f66c` traces using `kql` are read;
@@ -806,14 +851,15 @@ tenant, with the live criteria proven on their output.
       _(test: integration, Kusto Emulator plus captured traces)_
 - [ ] **AC18** — Given arms A and B run per D19 at the pre-registered K, When the comparison runs,
       Then:
-      - on the Defender bench, the one-sided sign-flip test finds next-call success after
-        `unknown_column` higher in B, at α = 0.05;
-      - on both benches, no failure class and no lab accuracy measure shows significant harm.
+      - the G7 verdict on the Defender bench is computed by the pre-registered rules: significant,
+        inconclusive or harmful;
+      - no harm test, Holm-corrected, is significant on either bench;
+      - the `tool_argument` and `reserved_word` classes are lower in B.
 
       The verdict is recorded in §6, with the effect, its interval and the p-values.
       _(test: live, test environment with a real model; Defender bench on the live tenant)_
 - [ ] **AC19** — Given ten live Azure alerts and ten live Defender alerts, run with coverage off and
-      on at a K computed the same way, When compared, Then:
+      on, at the pre-registered K and all younger than 30 days, When compared, Then:
       - failed and zero-row queries against `empty` or `inaccessible` tables fall significantly
         per D19;
       - no table Phase 0b proved to hold data was missing from any flag-on turn 0.
@@ -823,31 +869,41 @@ tenant, with the live criteria proven on their output.
       `query_security_data` runs it, Then:
       - the thrown message begins with the engine's message unchanged;
       - it ends with the leading table's real columns, the closest name first;
-      - a query whose leading table cannot be identified gets the engine message alone.
+      - a one-line `let x = …; T | …` query gets `T`'s columns;
+      - a query whose leading table cannot be identified, or whose unresolved name is `count()`,
+        gets the engine message alone.
 
       Captured Azure and Defender error payloads produce the same shape.
       _(test: integration, Kusto Emulator; unit over captured payloads)_
 - [ ] **AC21** — Given two active sources, When the model passes a table name as `source`, Then Pi
-      rejects the call as a validation error naming the allowed ids, and the next turn can correct
-      it; and Given one active source, Then the parameter's enum holds that id alone.
+      rejects the call with Pi 1.1's validation error (asserted verbatim), the parameter description
+      lists the allowed ids, and the next turn can correct it. And Given one active source, Then
+      the enum holds that id alone.
       _(test: integration, real Pi `Agent`, mocks the model stream)_
-- [ ] **AC22** — Given each recorded unknown-column case and its table's schema captured from the
-      same source, both under `.data/`, When D20's repair runs offline, Then:
+- [ ] **AC22** — Given each recorded unknown-column case whose trace has a later successful query
+      on the same table, with that table's schema captured from the same source (all under
+      `.data/`), When D20's repair runs offline, Then:
       - the engine message is preserved byte for byte;
       - every real column is appended;
-      - the replay reports, per case, the rank of the closest real column.
+      - the replay reports, per case, the rank in the appended list of the column the model's next
+        successful query on that table actually used in its place. That is the "meant" column,
+        when one can be paired.
 
-      The rank distribution is recorded in §6. _(test: unit over captured local data; skipped when
-      absent)_
+      The rank distribution and the share of cases with a pairing are recorded in §6.
+      _(test: unit over captured local data; skipped when absent)_
 - [ ] **AC23** — Given a scripted source with 30-day retention and an alert 40 days old, When an
       investigation starts with coverage on, Then turn 0 carries D21's notice and the result
       records `retentionNotice: true`. And Given an alert 10 days old, Then there is no notice.
       _(test: integration, real Pi `Agent`, mocks the model stream and the source)_
+- [ ] **AC24** — Given Defender alerts older than 30 days, run with the flag off and on at the
+      pre-registered K, When compared, Then zero-row queries per investigation are reported for both
+      arms, with the D19 test result. It is reported, not gated: the notice is meant to cut the
+      largest pilot waste, and this is where that is shown. _(test: live, Defender tenant)_
 
 ## 10. Open questions
 
 - **Q1** — Should the lab gain empty distractor tables, so A1 becomes scorable? It
-  changes the corpus identity and every condition key: its own decision, after Phase 3's live
+  changes the corpus identity and every condition key: its own decision, after Phase 4's live
   numbers.
 - **Q2** — When does the flag become the default? Not before AC6 and AC7 and the §6 live numbers.
   Defender runs are unscored, so the case there rests on traces, not scores.
@@ -982,32 +1038,27 @@ identical across arms: the provider, model, thinking level and limits must not c
 bun scripts/query-outcomes.ts --traces <pilot-trace-dir> --size
 ```
 
-This prints the pilot's next-call success after `unknown_column`, and the smallest effect a given K
+This prints the pilot's failing-turn rate and G7 follow-up success, and the smallest effect a given K
 could detect. Commit the numbers into §6 together with the Defender
 alert list.
 
-**2. Arm A** at `bench/pre-skills`, with K from §6:
+**2. Arms A and B, interleaved,** with K from §6. Each arm is a separate worktree:
+`bench/pre-skills` for A, Phase 2's head for B.
 
 ```bash
-git checkout bench/pre-skills
-bun install && bun run infra:up && bun run data:bootstrap   # wait out post-bootstrap throttling
-
 lab=$(bun -e 'for await (const f of new Bun.Glob("fixtures/scenarios/*.json").scan(".")) console.log((await Bun.file(f).json()).startingAlertId)')
 for draw in $(seq 1 "$K"); do
   for id in $lab; do
-    RUNS_DIR=bench/A/lab INVESTIGATOR_TRACE=true INVESTIGATOR_TRACE_DIR=bench/A/lab/traces \
-      bun run investigate --alert "$id"
+    for arm in A B; do
+      (cd "wt-$arm" && RUNS_DIR=../bench/$arm/lab INVESTIGATOR_TRACE=true         INVESTIGATOR_TRACE_DIR=../bench/$arm/lab/traces bun run investigate --alert "$id")
+    done
   done
   for id in $(cat bench/defender-alerts.txt); do
-    SECURITY_SOURCES=defender RUNS_DIR=bench/A/defender INVESTIGATOR_TRACE=true \
-      INVESTIGATOR_TRACE_DIR=bench/A/defender/traces bun run investigate --alert "$id"
+    for arm in A B; do
+      (cd "wt-$arm" && SECURITY_SOURCES=defender RUNS_DIR=../bench/$arm/defender INVESTIGATOR_TRACE=true         INVESTIGATOR_TRACE_DIR=../bench/$arm/defender/traces bun run investigate --alert "$id")
+    done
   done
 done
-```
-
-**3. Arm B** is the same loop at the frozen Phase 1 commit, into `bench/B/…`. Then compare:
-
-```bash
 bun scripts/query-outcomes.ts --compare bench/A/lab bench/B/lab
 bun scripts/query-outcomes.ts --compare bench/A/defender bench/B/defender
 bun run evaluate --runs bench/A/lab && bun run evaluate --runs bench/B/lab

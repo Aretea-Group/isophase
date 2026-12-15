@@ -103,8 +103,8 @@ A failed query's error keeps the engine's message verbatim. It gains the leading
 columns, closest to the unresolved name first. A mistyped table name in `get_security_schema` gets
 the five closest names back. The `source` argument becomes an enum of the active source ids.
 
-*Why:* the maintainer's pilot of 75 traces is the evidence. After the current guidance, 13 of 20
-failed queries were made-up Defender columns, 11 of them with the correct schema already in
+*Why:* the maintainer's pilot of 64 traces is the evidence. After the current guidance, 13 of 20
+failed queries were made-up Defender columns, 12 of them with the correct schema already in
 context and "Only listed columns exist." in the prompt. A published study saw a "never invent
 columns" rule make column errors more frequent. Prompt text does not fix this; the tool can.
 
