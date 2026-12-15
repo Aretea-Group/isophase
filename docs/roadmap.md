@@ -8,10 +8,11 @@ from a code-and-sources review of every open item on 2026-12-12. Four findings d
   so a tagged commit can be re-run later into the same cells. What cannot be re-bought is the
   hosted model snapshot and the Pi version, which are both in the key. So buy the baseline once, on
   a prompt worth keeping, from a tag.
-* **§4 is a live risk on deployed installs.** The agent holds tenant-wide hunting data, reads
-  attacker-influenced text, and `web_fetch` will GET any https URL and follow redirects. That is an
-  exfiltration path, and since PRD-10 nobody reviews a run before it publishes. The Training Lab
-  has no hostile pages, so it cannot score §4's benefit. Waiting for a baseline buys nothing.
+* **§4 was a live risk on deployed installs.** The agent holds tenant-wide hunting data, reads
+  attacker-influenced text, and `web_fetch` would GET any https URL and follow redirects. That was
+  an exfiltration path, and since PRD-10 nobody reviews a run before it publishes. The Training Lab
+  has no hostile pages, so it cannot score §4's benefit, and waiting for a baseline bought nothing.
+  PRD-12 closed it in 1.0.1 (ADR 015).
 * **§5 is mostly not semver-major.** The package exposes only the `isophase` bin, with no importable
   types. The console and the run record parse the summary leniently. `evaluate` reads two fields.
   The Defender comment is capped at 1,000 characters. Only a change to verdict semantics breaks
@@ -23,7 +24,8 @@ from a code-and-sources review of every open item on 2026-12-12. Four findings d
 
 The order:
 
-1. **Close the live risk (1.0.x patch).** §4 structural hardening: fetch only URLs this run's
+1. **Close the live risk (1.0.x patch).** *Done in 1.0.1 (PRD-12, ADR 015); the two parallel items
+   at the end are still open.* §4 structural hardening: fetch only URLs this run's
    `web_search` returned, check every redirect hop and block private ranges, escape the envelope,
    extend the untrusted-data framing to alert and telemetry text, defang URLs in the published
    comment, and add a switch that removes the web tools. Needs an ADR amending ADR 005 §3. In
