@@ -13,7 +13,7 @@
  * statement-aware rule the column repair uses, is in that state.
  */
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { isFailure } from "../apps/investigator/src/query-outcomes.ts";
 import type { TableCoverageState } from "../packages/contracts/src/coverage.ts";
@@ -22,7 +22,7 @@ import {
   defenderClientConfigFromEnv,
 } from "../packages/sentinel-client/src/factory.ts";
 import { leadingTable } from "../packages/sentinel-client/src/query-text.ts";
-import { loadTraces, signFlipPValue, type TracedInvestigation } from "./query-outcomes.ts";
+import { parseTrace, signFlipPValue, unitOf, type TracedInvestigation } from "./query-outcomes.ts";
 
 export const RETENTION_MS = 30 * 86_400_000;
 
@@ -145,12 +145,50 @@ async function snapshot(dir: string): Promise<void> {
   );
 }
 
+/**
+ * An arm's transcripts, without those of runs whose coverage did not apply: such a draw saw
+ * flag-off context, so it measures the other arm (D15, and §6's pre-registration).
+ */
+async function loadArm(
+  armDir: string,
+): Promise<{ investigations: TracedInvestigation[]; left: string[] }> {
+  const artifacts = await Array.fromAsync(
+    new Bun.Glob("*.json").scan({ cwd: armDir, absolute: true }),
+  );
+  const runs = (await Promise.all(artifacts.map((file) => Bun.file(file).json()))) as {
+    runId: string;
+    config?: { schemaCoverage?: boolean };
+    results: { schemaCoverage?: Record<string, { outcome: string }> }[];
+  }[];
+  const left = runs
+    .filter(
+      (run) =>
+        run.config?.schemaCoverage === true &&
+        !run.results.every((result) =>
+          Object.values(result.schemaCoverage ?? {}).every(
+            (record) => record.outcome === "applied",
+          ),
+        ),
+    )
+    .map((run) => run.runId);
+  const files = await Array.fromAsync(
+    new Bun.Glob("*.jsonl").scan({ cwd: join(armDir, "traces"), absolute: true }),
+  );
+  const kept = files.filter((file) => !left.some((runId) => basename(file).startsWith(runId)));
+  const investigations = await Promise.all(
+    kept.map(async (file) => parseTrace(unitOf(file), await Bun.file(file).text())),
+  );
+  return { investigations, left };
+}
+
 async function compare(dir: string): Promise<void> {
   const frozen = (await Bun.file(join(dir, "snapshot.json")).json()) as Snapshot;
-  const [off, on] = await Promise.all([
-    loadTraces(join(dir, "off", "traces")),
-    loadTraces(join(dir, "on", "traces")),
-  ]);
+  const [offArm, onArm] = await Promise.all([loadArm(join(dir, "off")), loadArm(join(dir, "on"))]);
+  const off = offArm.investigations;
+  const on = onArm.investigations;
+  console.info(
+    `Left out — ON draws whose coverage did not apply: ${onArm.left.length} (${onArm.left.join(", ") || "none"})`,
+  );
   const takenAt = Date.parse(frozen.takenAt);
   const aged = new Set(
     frozen.alerts
@@ -181,13 +219,16 @@ async function compare(dir: string): Promise<void> {
     new Bun.Glob("*.jsonl").scan({ cwd: join(dir, "on", "traces"), absolute: true }),
   );
   let missing = 0;
-  for (const file of files) {
+  const scored = files.filter(
+    (path) => !onArm.left.some((runId) => basename(path).startsWith(runId)),
+  );
+  for (const file of scored) {
     // eslint-disable-next-line no-await-in-loop -- one transcript at a time is the whole loop
     const listed = new Set(turnZeroTables(await Bun.file(file).text()));
     missing += available.filter((name) => !listed.has(name)).length;
   }
   console.info(
-    `AC19 (Defender) — tables holding data missing from a flag-on turn 0: ${missing} across ${files.length} transcripts (${available.length} available)`,
+    `AC19 (Defender) — tables holding data missing from a flag-on turn 0: ${missing} across ${scored.length} transcripts (${available.length} available)`,
   );
 
   const ac24 = onLower(meanByUnit(only(off, aged), zeroRows), meanByUnit(only(on, aged), zeroRows));

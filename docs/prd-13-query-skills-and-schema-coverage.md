@@ -869,6 +869,37 @@ proves AC19 for Defender and reports AC24.
   - ON draws whose coverage did not apply, which are counted and left out.
 - **Command:** `bun scripts/coverage-bench.ts --compare .data/bench-prd13-defender`.
 
+**Defender coverage comparison — result, 2026-12-16.**
+- **Run.** All 84 investigations completed, for $0.88. One ON draw's coverage did not answer
+  within D13's 20-second budget, so it fell back to every table. That is 1 of 42, and it is left
+  out as pre-registered.
+- **Command:** `bun scripts/coverage-bench.ts --compare .data/bench-prd13-defender`.
+
+| Per investigation | OFF | ON |
+|---|---|---|
+| Query calls | 14.26 | 12.51 |
+| Zero-row calls | 6.50 | 4.90 |
+| Failed calls | 0.55 | 1.32 |
+| **Failed or zero-row calls on `empty` or `inaccessible` tables** | **3.12** | **0.00** |
+
+- **AC19 (Defender) holds.**
+  - Waste on empty or inaccessible tables falls from 3.12 to 0.00 per investigation, alert as
+    unit, 14 alerts: one-sided p 0.0001.
+  - No table the snapshot calls available is missing from any of the 41 scored ON turn 0s.
+  - With the situation as the unit, all 4 fall: 2.51 → 0.00, p 0.0625, the smallest 4 units
+    allow.
+- **AC24.** Over the 13 aged alerts, zero-row calls fall from 6.69 to 4.90 per investigation,
+  one-sided p 0.010. Reported, not gated.
+- **Side effect, not gated.** Failed calls rise because `unknown_column` rises from 16 to 51.
+  - Every one of the 51 is on a table that holds data. The biggest are `AlertInfo.IncidentId` (9)
+    and `IdentityInfo.UserType` (6).
+  - With the empty tables gone from the list, the model queries the tables that hold data more,
+    and guesses columns there.
+  - All 31 failing turns were followed by a successful call on the same table (G7's follow-up,
+    31/31), with D20's column list appended.
+  - So each of those failures costs one extra call. Waste overall still falls: failed plus
+    zero-row calls go from 7.05 to 6.22 per investigation.
+
 **Recorded in Phase 0a (2026-12-15)** — `scripts/query-outcomes.ts` over 60 of the 64 pilot traces
 found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
 - **Totals:** 687 `query_security_data` calls, 100 failed (14.6%), 1.67 failed per investigation.
@@ -971,7 +1002,7 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       - two investigations inside an hour issue one inventory call between them.
 
       _(test: live, Defender tenant)_
-      _(evidence: apps/investigator/test/integration/coverage-defender.live.test.ts — the tenant's two oldest alerts past retention (§12 A3), one process: 35 resolved, 6 named not queryable, `applied` with `retentionNotice: true` on both, 1 inventory call · DEFENDER_LIVE_TEST=true INVESTIGATOR_LIVE_RUN_TEST=true bun test apps/investigator/test/integration/coverage-defender.live.test.ts, live Defender tenant, openai/gpt-5.6-luna · 2026-12-15)_
+      _(evidence: apps/investigator/test/integration/coverage-defender.live.test.ts — the tenant's two oldest alerts past retention per §12 A3, one process: 35 resolved, 6 named not queryable, `applied` with `retentionNotice: true` on both, 1 inventory call · DEFENDER_LIVE_TEST=true INVESTIGATOR_LIVE_RUN_TEST=true bun test apps/investigator/test/integration/coverage-defender.live.test.ts, live Defender tenant, openai/gpt-5.6-luna · 2026-12-15)_
 - [x] **AC8** — Given Mock Sentinel answering `/coverage` with 503 or timing out past the budget,
       When an investigation starts with the flag on, Then it proceeds with today's full table list,
       completes, and the artifact records `outcome: "failed"`.
@@ -1074,7 +1105,7 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       The verdict is recorded in §6, with the effect, its interval and the p-values.
       _(test: live, test environment with a real model; Defender bench on the live tenant)_
       _(evidence: lab bench re-run on ef947ff after §12 A4 — harm family of 8, none significant after Holm; `tool_argument` 10 → 0 and `reserved_word` 14 → 0; G7 verdict "ship as low-risk" per §12 A2; the failed first run is recorded in §6 · bun scripts/harm-check.ts .data/bench-prd13/arm-a .data/bench-prd13/arm-b, Kusto Emulator lab, openai/gpt-5.6-luna, K = 3 · 2026-12-16)_
-- [ ] **AC19** — ~~Given ten live Azure alerts and ten live Defender alerts, run with coverage off and
+- [x] **AC19** — ~~Given ten live Azure alerts and ten live Defender alerts, run with coverage off and
       on, at the pre-registered K and all younger than 30 days, When compared, Then:~~
       - ~~failed and zero-row queries against `empty` or `inaccessible` tables fall significantly
         per D19;~~
@@ -1088,6 +1119,7 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       - no table Phase 0b proved to hold data was missing from any flag-on turn 0.
 
       _(test: live, Defender tenant)_
+      _(evidence: coverage off vs on, 14 alerts × K = 3 per arm, pre-registered in 0e5a6d1 — waste on empty/inaccessible tables 3.12 → 0.00 per investigation, one-sided p 0.0001; 0 available tables missing from 41 ON turn 0s; 1 ON draw left out, its coverage over budget · bun scripts/coverage-bench.ts --compare .data/bench-prd13-defender, live Defender tenant, openai/gpt-5.6-luna · 2026-12-16)_
 - [x] **AC20** — Given the Kusto Emulator and a query naming a column the table lacks, When
       `query_security_data` runs it, Then:
       - the thrown message begins with the engine's message unchanged;
@@ -1123,11 +1155,12 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       records `retentionNotice: true`. And Given an alert 10 days old, Then there is no notice.
       _(test: integration, real Pi `Agent`, mocks the model stream and the source)_
       _(evidence: apps/investigator/test/coverage.test.ts:313–343 · bun test apps/investigator/test/coverage.test.ts · 2026-12-15)_
-- [ ] **AC24** — Given Defender alerts older than 30 days, run with the flag off and on at the
+- [x] **AC24** — Given Defender alerts older than 30 days, run with the flag off and on at the
       pre-registered K, When compared, Then zero-row queries per investigation are reported for both
       arms, with the D19 test result. It is reported, not gated: the notice is meant to cut the
       largest pilot waste, and this is where that is shown. (Dropped 2026-12-15 by §12 A3;
       reinstated 2026-12-16 by §12 A4.) _(test: live, Defender tenant)_
+      _(evidence: 13 aged alerts × K = 3 per arm — zero-row calls 6.69 → 4.90 per investigation, one-sided p 0.010, reported in §6 · bun scripts/coverage-bench.ts --compare .data/bench-prd13-defender, live Defender tenant · 2026-12-16)_
 
 ## 10. Open questions
 
