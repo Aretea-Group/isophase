@@ -805,6 +805,36 @@ Defender only: §12 A3 dropped the Azure half, §12 A4 reinstated Defender):
 - turn-0 table-block tokens, against a baseline of 4,751 for both sources;
 - failed and zero-row queries against `empty` or `inaccessible` tables, per investigation.
 
+**Defender coverage comparison — pre-registered 2026-12-16, before either arm ran (§12 A4).** It
+proves AC19 for Defender and reports AC24.
+- **Build.** This branch at `ef947ff`, one checkout. The arms differ only in
+  `INVESTIGATOR_SCHEMA_COVERAGE`: **OFF** is `false`, **ON** is `true`.
+- **Units.** The 14 alerts that `alerts_v2` returned for the last year on 2026-12-16. They are
+  frozen, together with the coverage check's table states, in
+  `.data/bench-prd13-defender/snapshot.json`, which is live tenant data and is not committed.
+  - The tables were 17 available, 18 empty and 6 inaccessible, the same as Phase 0b.
+  - 13 alerts are older than 30 days. They cover 4 situations: 6 service-principal failures,
+    6 ShiftBrowser alerts from one incident, a later ShiftBrowser alert, and an EICAR test.
+- **K = 3** draws per alert per arm, so 84 investigations, in one lane because of advanced hunting's
+  rate limits. The draw is the outer loop and the snapshot's alert order the inner one; OFF runs,
+  then ON, for each pair. No draws are added after results are seen.
+- **Held fixed** as in the lab check: `openai/gpt-5.6-luna`, thinking `medium`, 50 turns, a 600 s
+  timeout, and `INVESTIGATOR_TRACE=true`.
+- **AC19's measure.** Per investigation, the calls that failed or returned zero rows whose leading
+  table is `empty` or `inaccessible` in the snapshot. The leading table comes from the
+  statement-aware rule in `query-text.ts`.
+  - **The test.** The alert is the unit; the exact one-sided sign-flip test asks whether ON is lower
+    than OFF, at α = 0.05.
+  - **Also gated:** no table the snapshot calls available is missing from any ON turn 0.
+- **AC24's measure.** Zero-row calls per investigation over the 13 aged alerts, with the same test.
+  Reported, not gated.
+- **Reported only:**
+  - the AC19 measure with the situation as the unit. Four units cannot reach p < 0.0625, so it
+    is never a gate;
+  - calls, failed calls and zero-row calls per investigation;
+  - ON draws whose coverage did not apply, which are counted and left out.
+- **Command:** `bun scripts/coverage-bench.ts --compare .data/bench-prd13-defender`.
+
 **Recorded in Phase 0a (2026-12-15)** — `scripts/query-outcomes.ts` over 60 of the 64 pilot traces
 found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
 - **Totals:** 687 `query_security_data` calls, 100 failed (14.6%), 1.67 failed per investigation.
