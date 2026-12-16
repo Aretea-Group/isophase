@@ -805,6 +805,40 @@ Defender only: §12 A3 dropped the Azure half, §12 A4 reinstated Defender):
 - turn-0 table-block tokens, against a baseline of 4,751 for both sources;
 - failed and zero-row queries against `empty` or `inaccessible` tables, per investigation.
 
+**Lab harm check — re-run on the fixed build (§12 A4), 2026-12-16.**
+- **Run.** Arm B is `ef947ff`: one source, so no `source` argument. Prompt hash `9b3097c77036`,
+  against arm A's `ce2165917d47`. Fresh draws under the pre-registration above, unchanged: all 84
+  investigations completed, none failed, for $0.65.
+- **Command:** `bun scripts/harm-check.ts .data/bench-prd13/arm-a .data/bench-prd13/arm-b`.
+
+| | Arm A (`main`) | Arm B (`ef947ff`) |
+|---|---|---|
+| Brier, mean cell score (lower is better) | 0.147 | 0.140 |
+| Band accuracy | 9/14 | 8/14 |
+| Query calls per investigation | 11.31 | 13.45 |
+| Failed per investigation (rate) | 1.90 (16.8%) | 1.76 (13.1%) |
+| `zero_rows` / `truncated` per investigation | 1.31 / 0.10 | 1.55 / 0.07 |
+| Turns per investigation; total cost | 5.50; $0.31 | 5.55; $0.34 |
+| `tool_argument` | 10 | **0** |
+| `reserved_word` | 14 | **0** |
+| `no_time_column` / `unknown_column` / `unknown_table` | 20 / 12 / 2 | 30 / 11 / 1 |
+| `wildcard_argument` / `syntax` | 15 / 7 | 18 / 14 |
+
+- **Harm family:** 8 tests, Holm-corrected; **none is significant.** The smallest Holm-adjusted p
+  values are:
+  - `no_time_column`: mean B − A +0.24, p 0.10, Holm 0.81;
+  - `syntax`: +0.17, p 0.13, Holm 0.88;
+  - accuracy: mean B − A −0.007, p 0.67.
+
+  **AC18's harm clause holds.**
+- **"Lower in B" holds for both classes:**
+  - `tool_argument` falls from 10 to 0;
+  - `reserved_word` falls from 14 to 0;
+  - each with p 0.016.
+- **Arm A against the first run.** The same build and the same plan as run 1 gave Brier 0.147
+  here and 0.119 there, and per-scenario cells moved by up to 0.76. At K = 3 that is the noise
+  floor against which any single scenario must be read.
+
 **Defender coverage comparison — pre-registered 2026-12-16, before either arm ran (§12 A4).** It
 proves AC19 for Defender and reports AC24.
 - **Build.** This branch at `ef947ff`, one checkout. The arms differ only in
@@ -1029,7 +1063,7 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
 
       _(test: integration, Kusto Emulator plus captured traces)_
       _(evidence: scripts/query-outcomes.test.ts — captured cases and the emulator run, plus apps/investigator/test/query-outcomes.test.ts · bun test scripts/query-outcomes.test.ts apps/investigator/test/query-outcomes.test.ts, Kusto Emulator · 2026-12-15)_
-- [ ] **AC18** — Given arms A and B run per D19 at the pre-registered K, When the comparison runs,
+- [x] **AC18** — Given arms A and B run per D19 at the pre-registered K, When the comparison runs,
       Then:
       - ~~the G7 verdict on the Defender bench is computed by the pre-registered rules: significant,
         inconclusive or harmful;~~ → 2026-12-15, §12 A2: decided as "ship as low-risk" without
@@ -1039,6 +1073,7 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
 
       The verdict is recorded in §6, with the effect, its interval and the p-values.
       _(test: live, test environment with a real model; Defender bench on the live tenant)_
+      _(evidence: lab bench re-run on ef947ff after §12 A4 — harm family of 8, none significant after Holm; `tool_argument` 10 → 0 and `reserved_word` 14 → 0; G7 verdict "ship as low-risk" per §12 A2; the failed first run is recorded in §6 · bun scripts/harm-check.ts .data/bench-prd13/arm-a .data/bench-prd13/arm-b, Kusto Emulator lab, openai/gpt-5.6-luna, K = 3 · 2026-12-16)_
 - [ ] **AC19** — ~~Given ten live Azure alerts and ten live Defender alerts, run with coverage off and
       on, at the pre-registered K and all younger than 30 days, When compared, Then:~~
       - ~~failed and zero-row queries against `empty` or `inaccessible` tables fall significantly
