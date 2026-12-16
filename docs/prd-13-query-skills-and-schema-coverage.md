@@ -737,6 +737,51 @@ The Defender column is not run: §12 A2 replaced its comparison with "ship as lo
   - band accuracy;
   - failed or timed-out draws.
 
+**Lab harm check — result, 2026-12-16.** All 84 investigations completed, none failed, at a cost
+of $0.67. A first attempt on 2026-12-15 stopped after 7 runs when the OpenAI account ran out of
+credits. Its runs are kept in `.data/bench-prd13-aborted-no-credits/` and are not counted; the
+whole plan was re-run from the start. Command:
+`bun scripts/harm-check.ts .data/bench-prd13/arm-a .data/bench-prd13/arm-b`.
+
+| | Arm A (`main`) | Arm B (this branch) |
+|---|---|---|
+| Brier, mean cell score (lower is better) | 0.119 | 0.108 |
+| Band accuracy | 9/14 | 9/14 |
+| Query calls per investigation | 11.52 | 13.02 |
+| Failed per investigation (rate) | 1.88 (16.3%) | 2.48 (19.0%) |
+| `zero_rows` / `truncated` per investigation | 1.21 / 0.07 | 1.26 / 0.10 |
+| Turns per investigation; total cost | 5.81; $0.33 | 5.60; $0.34 |
+| `tool_argument` | 8 | **33** |
+| `reserved_word` | 8 | 0 |
+| `unknown_column` / `unknown_table` | 9 / 1 | 16 / 3 |
+| `no_time_column` / `wildcard_argument` / `syntax` / `refused` | 22 / 17 / 13 / 1 | 23 / 15 / 14 / 0 |
+
+- **Harm family:** 9 tests, Holm-corrected. **One is significant:** `tool_argument` per
+  investigation, mean B − A +0.60, p 0.0015, Holm 0.013. The other eight tests have Holm-adjusted
+  p of 0.89 or more. That includes accuracy (mean B − A −0.011, p 0.62) and `unknown_column`
+  (+0.17, p 0.11, Holm 0.89).
+- **AC18's harm clause therefore fails.**
+- **"Lower in B":**
+  - `reserved_word` is lower (8 → 0, p 0.06);
+  - `tool_argument` is not (8 → 33).
+- **What the `tool_argument` calls are** (all `query_security_data`):
+
+  | Call | A | B |
+  |---|---|---|
+  | The whole query passed as `source`, with `query` left empty | 7 | 19 |
+  | A table name passed as `source` | 1, which reached the resolver's "Unknown or inactive" error | 13, rejected by Pi's enum |
+  | An extra `parameters` property | 0 | 2 |
+
+  Every call with `source: "sentinel"` fails at the same rate in both arms: 71 engine errors each.
+  The skill files never mention `source`. What changed for that argument is D20's StringEnum and its
+  description, so the rise points there. That is an inference, not an ablation.
+- **Per scenario.** Brier moved by more than 0.1 in three scenarios:
+  - `ransomware-srv-dc01` got worse, 0.009 → 0.442;
+  - `aws-jane-smith-readonly` improved, 0.578 → 0.216;
+  - `aws-bob-jones-readonly` improved, 0.460 → 0.311.
+
+  At K = 3, none of these differences is significant.
+
 **Results.** Filled in after arms A and B have run.
 
 | Measure | Arm A | Arm B | Verdict |
