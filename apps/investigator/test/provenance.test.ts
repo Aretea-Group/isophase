@@ -118,8 +118,9 @@ describe("promptHash", () => {
     // PRD-12 (ADR 015) moved it again from `5c385038af3e`: the untrusted-alert standing order and
     // the search-results-only `web_fetch` description are prompt changes, so new runs land in a
     // new condition. PRD-13 Phase 1 moved it from `1c005cb9a081` — skills as sections, the tool
-    // repairs, the `source` enum and the coverage wording, in the one move D16 allows.
-    expect(computePromptHash(sentinel)).toBe("6c1ad4c4a457");
+    // repairs, the `source` enum and the coverage wording, in the one move D16 allows. §12 A4 moved
+    // it from `6c1ad4c4a457`: one active source, so no `source` argument.
+    expect(computePromptHash(sentinel)).toBe("f763a152bd38");
   });
 
   test("PRD-12 AC7 — Given the web-safety prompt changes, When the Sentinel prompt hash is computed, Then it differs from the pre-PRD-12 value", () => {

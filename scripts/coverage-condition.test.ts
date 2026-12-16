@@ -30,11 +30,12 @@ import { buildReport } from "./evaluate/report.ts";
  *
  * The golden was captured from `main` at fbcacac, before PRD-13, by the same inputs fed to
  * `buildInitialContext` and `get_security_schema`; the Phase 1 values were recorded at Phase 1 exit
- * (PRD-13 §6).
+ * (PRD-13 §6). §12 A4 moved both once more — one active source, so no `source` argument — and
+ * the values below are A4's; the check is unchanged: the flag off moves neither.
  */
 
-const PHASE_1_PROMPT_HASH = "5dfa16de57e6";
-const PHASE_1_FLAG_OFF_CONDITION = "a34536";
+const PHASE_1_PROMPT_HASH = "9b3097c77036";
+const PHASE_1_FLAG_OFF_CONDITION = "ab5747";
 
 const sentinel = createSentinelSourceBundle({
   connector: "mock",

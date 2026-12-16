@@ -3,16 +3,19 @@ import { Type } from "@earendil-works/pi-ai";
 import type { QueryResponse } from "@soc/contracts";
 
 import { columnRepair } from "./repairs.ts";
-import { resolveToolSource, sourceParameter, type SecurityToolSources } from "./source-routing.ts";
+import {
+  offersSource,
+  requestedSource,
+  resolveToolSource,
+  sourceParameter,
+  type SecurityToolSources,
+} from "./source-routing.ts";
 
 export function querySecurityDataParameters(description: string, sourceIds: readonly string[]) {
-  return Type.Object(
-    {
-      query: Type.String({ minLength: 1, description }),
-      source: sourceParameter(sourceIds),
-    },
-    { additionalProperties: false },
-  );
+  const query = Type.String({ minLength: 1, description });
+  return offersSource(sourceIds)
+    ? Type.Object({ query, source: sourceParameter(sourceIds) }, { additionalProperties: false })
+    : Type.Object({ query }, { additionalProperties: false });
 }
 
 /** Default character budget for one query result. Roughly 10k tokens. */
@@ -103,7 +106,11 @@ export function createQuerySecurityDataTool(
     description,
     parameters,
     execute: async (_toolCallId, params) => {
-      const { id, source } = resolveToolSource(sources, params.source, QUERY_SECURITY_DATA.name);
+      const { id, source } = resolveToolSource(
+        sources,
+        requestedSource(params),
+        QUERY_SECURITY_DATA.name,
+      );
       let result: QueryResponse;
       try {
         result = await source.client.query(params.query);

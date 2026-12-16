@@ -133,7 +133,8 @@ effect-size threshold is set.
 6. **G6 — Tools repair the failures that rules cannot** (D20):
    - **`source` becomes an enum** of the active source ids. It removes the table-name-as-`source`
      failures: 0.27 per investigation in the pilot. This is a bug fix, and per the user it ships
-     without benchmark proof.
+     without benchmark proof. → 2026-12-16, §12 A4: offered only when more than one source is
+     active.
    - **The `first` rule** (skill, Appendix A): 0.13 per investigation. Also a bug fix, ungated.
    - **A column the engine cannot resolve:** the error gets the table's real columns appended,
      closest to the unresolved name first. Made-up columns are worth up to 0.87 per investigation.
@@ -172,14 +173,16 @@ effect-size threshold is set.
    - **Reported, not gated:** failed queries per investigation, against the pilot baseline of 1.33.
 8. **G8 — Coverage measurably reduces wasted queries live.**
    - ~~**The comparison.** The same live alerts run with coverage off and on: ten Azure alerts and
-     ten Defender alerts.~~ → dropped 2026-12-15, §12 A3.
-   - ~~**What must hold.** With coverage on, there are fewer failed or zero-row queries per
+     ten Defender alerts.~~ → dropped 2026-12-15, §12 A3. → Reinstated for Defender 2026-12-16,
+     §12 A4: the tenant's 14 alerts from the last year, off and on.
+   - **What must hold.** With coverage on, there are fewer failed or zero-row queries per
      investigation against tables coverage calls empty or not queryable. This is tested by D19's
-     procedure, with the alert as the unit.~~ → dropped 2026-12-15, §12 A3.
+     procedure, with the alert as the unit. (Dropped 2026-12-15 by §12 A3; reinstated for Defender
+     2026-12-16 by §12 A4.)
    - **No hidden evidence.** No table Phase 0b proved to hold data is missing from turn 0.
    - **Expired data is flagged before the first query (D21).** In the pilot, 40 of 73 zero-row
-     results came from alerts past retention. ~~AC24 measures it on expired alerts.~~ → dropped
-     2026-12-15, §12 A3; AC23 proves the notice appears.
+     results came from alerts past retention. AC24 measures it on expired alerts (dropped
+     2026-12-15 by §12 A3; reinstated 2026-12-16 by §12 A4). AC23 proves the notice appears.
 9. **G9 — Every run records its query outcomes.** Each run artifact carries per-class counts of
    query outcomes, in classes taken from the pilot. A script derives the same counts from traces,
    including traces written before this PRD.
@@ -477,7 +480,8 @@ effect-size threshold is set.
     - **No list** when no table can be identified, or when the name is not an identifier (such as
       `count()`).
   - **Unknown table names in `get_security_schema`:** the five closest names (G6).
-  - **`source` on both security tools:** a TypeBox enum of the active source ids.
+  - **`source` on both security tools:** a TypeBox enum of the active source ids. → 2026-12-16,
+    §12 A4: only when more than one source is active; with one, neither tool has `source`.
     - The parameter's description also lists the ids. Pi 1.1's validation error ("must be equal to
       one of the allowed values") does not name them.
     - The description is part of the tool schema, so it is hashed.
@@ -668,8 +672,8 @@ repair. Bug-fix classes are at or near zero in arm B.
 **Phase 4 — Live coverage proof.** Flag-on investigations against the live workspace and the
 Defender tenant, with the live criteria proven on their output.
 
-*Exit:* AC6, AC7 and AC12 green, plus the §6 live numbers. ~~AC19 and AC24~~ → dropped
-2026-12-15, §12 A3.
+*Exit:* AC6, AC7 and AC12 green, AC19 (Defender, per §12 A4) and AC24 green, plus the §6 live
+numbers. AC19's Azure half stays dropped (§12 A3).
 
 ## 6. Success criteria / Metrics
 
@@ -741,7 +745,7 @@ The Defender column is not run: §12 A2 replaced its comparison with "ship as lo
 of $0.67. A first attempt on 2026-12-15 stopped after 7 runs when the OpenAI account ran out of
 credits. Its runs are kept in `.data/bench-prd13-aborted-no-credits/` and are not counted; the
 whole plan was re-run from the start. Command:
-`bun scripts/harm-check.ts .data/bench-prd13/arm-a .data/bench-prd13/arm-b`.
+`bun scripts/harm-check.ts .data/bench-prd13-run1/arm-a .data/bench-prd13-run1/arm-b` (moved there from `.data/bench-prd13/` when §12 A4 re-ran the check).
 
 | | Arm A (`main`) | Arm B (this branch) |
 |---|---|---|
@@ -796,11 +800,10 @@ whole plan was re-run from the start. Command:
 | Lab verdict accuracy | | | |
 | Query calls, turns and cost per investigation | | | |
 
-~~**Live coverage (G8)** uses the same procedure, with alerts as units and coverage off vs on:~~
+**Live coverage (G8)** uses the same procedure, with alerts as units and coverage off vs on (on
+Defender only: §12 A3 dropped the Azure half, §12 A4 reinstated Defender):
 - turn-0 table-block tokens, against a baseline of 4,751 for both sources;
-- ~~failed and zero-row queries against `empty` or `inaccessible` tables, per investigation.~~
-  → the off-vs-on comparison dropped 2026-12-15, §12 A3; turn-0 tokens are still recorded from
-  the live runs.
+- failed and zero-row queries against `empty` or `inaccessible` tables, per investigation.
 
 **Recorded in Phase 0a (2026-12-15)** — `scripts/query-outcomes.ts` over 60 of the 64 pilot traces
 found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
@@ -1012,7 +1015,14 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
         per D19;~~
       - ~~no table Phase 0b proved to hold data was missing from any flag-on turn 0.~~
 
-      **Dropped 2026-12-15 — §12 A3.** _(test: live, Azure workspace and Defender tenant)_
+      ~~Dropped 2026-12-15 — §12 A3.~~ **Reinstated for Defender 2026-12-16 — §12 A4:** Given the
+      Defender tenant's alerts from the last year, run with coverage off and on at the
+      pre-registered K, When compared, Then:
+      - failed and zero-row queries against `empty` or `inaccessible` tables fall significantly
+        per D19, with the alert as the unit;
+      - no table Phase 0b proved to hold data was missing from any flag-on turn 0.
+
+      _(test: live, Defender tenant)_
 - [x] **AC20** — Given the Kusto Emulator and a query naming a column the table lacks, When
       `query_security_data` runs it, Then:
       - the thrown message begins with the engine's message unchanged;
@@ -1026,10 +1036,11 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       _(evidence: apps/investigator/test/integration/column-repair.test.ts:52–67 and apps/investigator/test/repairs.test.ts:97–171 · bun test apps/investigator/test/integration/column-repair.test.ts apps/investigator/test/repairs.test.ts · 2026-12-15)_
 - [x] **AC21** — Given two active sources, When the model passes a table name as `source`, Then Pi
       rejects the call with Pi 1.1's validation error (asserted verbatim), the parameter description
-      lists the allowed ids, and the next turn can correct it. And Given one active source, Then
-      the enum holds that id alone.
+      lists the allowed ids, and the next turn can correct it. ~~And Given one active source, Then
+      the enum holds that id alone.~~ → 2026-12-16, §12 A4: And Given one active source, Then
+      neither security tool offers a `source` argument.
       _(test: integration, real Pi `Agent`, mocks the model stream)_
-      _(evidence: apps/investigator/test/harness.test.ts:396, :475 · bun test apps/investigator/test/harness.test.ts · 2026-12-15)_
+      _(evidence: apps/investigator/test/harness.test.ts:396, :476 · bun test apps/investigator/test/harness.test.ts · 2026-12-15; single-source clause 2026-12-16)_
 - [x] **AC22** — Given each recorded unknown-column case whose trace has a later successful query
       on the same table, with that table's schema captured from the same source (all under
       `.data/`), When D20's repair runs offline, Then:
@@ -1047,11 +1058,11 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       records `retentionNotice: true`. And Given an alert 10 days old, Then there is no notice.
       _(test: integration, real Pi `Agent`, mocks the model stream and the source)_
       _(evidence: apps/investigator/test/coverage.test.ts:313–343 · bun test apps/investigator/test/coverage.test.ts · 2026-12-15)_
-- [ ] **AC24** — ~~Given Defender alerts older than 30 days, run with the flag off and on at the
+- [ ] **AC24** — Given Defender alerts older than 30 days, run with the flag off and on at the
       pre-registered K, When compared, Then zero-row queries per investigation are reported for both
       arms, with the D19 test result. It is reported, not gated: the notice is meant to cut the
-      largest pilot waste, and this is where that is shown.~~
-      **Dropped 2026-12-15 — §12 A3.** _(test: live, Defender tenant)_
+      largest pilot waste, and this is where that is shown. (Dropped 2026-12-15 by §12 A3;
+      reinstated 2026-12-16 by §12 A4.) _(test: live, Defender tenant)_
 
 ## 10. Open questions
 
@@ -1249,3 +1260,26 @@ it is dropped from both arms, and the drop is recorded in §6.
   measurement: AC6, AC7 and AC12 still prove coverage is correct, not that it saves queries.
   Falsifies G8's comparison and "what must hold" bullets, G8's AC24 sentence, Phase 4's exit for
   AC19 and AC24, §6's live off-vs-on comparison, AC19 and AC24 — all struck through in place.
+- **A4 — 2026-12-16 — `source` only with several sources; the lab check re-runs; a Defender
+  coverage comparison returns.** The lab harm check failed on `tool_argument`, at 33 against
+  `main`'s 8: the model wrote the query, or a table name, into `source`. The user was offered
+  three steps:
+  1. remove `source` when only one source is active;
+  2. re-run the lab harm check on the fixed build;
+  3. run coverage off against on over the Defender tenant's 14 alerts from the last year. Thirteen
+     of them are past retention, and they cover only 4 distinct situations.
+
+  The user answered "yes go ahead with all three".
+  - **What it changes:**
+    - AC21's single-source clause;
+    - D20 and G6's `source` enum, which now applies only with more than one active source;
+    - G8, Phase 4's exit and §6's live comparison, where the Defender half returns.
+  - **What it reinstates:** AC24 as written, and AC19 for Defender over those 14 alerts. The
+    30-day bound and the Azure half stay dropped.
+  - **What it moves:** the prompt hash and the flag-off condition key, a second time after D16's
+    one move. The single-source Sentinel hash goes from `5dfa16de57e6` to `9b3097c77036`, and the
+    profile form from `6c1ad4c4a457` to `f763a152bd38`. The flag-off key goes from `a34536` to
+    `ab5747`. AC10's check, that the flag off moves neither value, is unchanged, and its pins are
+    A4's values.
+  - **Under D19,** the revised arm B is re-run in full on fresh draws against arm A, under §6's
+    pre-registration unchanged. The failed run stays recorded in §6.

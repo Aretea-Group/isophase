@@ -472,7 +472,8 @@ describe("PRD-13 — two KQL sources sharing a skill", () => {
 });
 
 describe("PRD-13 AC21 — one active source", () => {
-  test("Given one active source, Then the `source` enum holds that id alone", () => {
+  // §12 A4 replaced "the enum holds that id alone": with one source, `source` is not offered.
+  test("Given one active source, Then neither tool offers a `source` argument", () => {
     const [schemaTool, queryTool] = createInvestigationTools({
       security: {
         primaryId: "sentinel",
@@ -486,15 +487,10 @@ describe("PRD-13 AC21 — one active source", () => {
     });
 
     for (const tool of [schemaTool, queryTool]) {
-      expect(tool?.parameters).toMatchObject({
-        properties: {
-          source: {
-            enum: ["sentinel"],
-            description:
-              'Active security source id: "sentinel". Omit to use the primary alert source.',
-          },
-        },
-      });
+      if (tool === undefined) throw new Error("both security tools are built");
+      const { properties } = tool.parameters as { properties: object };
+      expect(Object.keys(properties)).not.toContain("source");
+      expect(tool.parameters).toMatchObject({ additionalProperties: false });
     }
   });
 });

@@ -4,19 +4,22 @@ import type { SchemaTable } from "@soc/contracts";
 
 import { schemaStateLine } from "../coverage-text.ts";
 import { unknownTableMessage } from "./repairs.ts";
-import { resolveToolSource, sourceParameter, type SecurityToolSources } from "./source-routing.ts";
+import {
+  offersSource,
+  requestedSource,
+  resolveToolSource,
+  sourceParameter,
+  type SecurityToolSources,
+} from "./source-routing.ts";
 
 export function getSecuritySchemaParameters(sourceIds: readonly string[]) {
-  return Type.Object(
-    {
-      tables: Type.Array(Type.String({ minLength: 1 }), {
-        minItems: 1,
-        description: "Table names to describe. Request several at once when that is useful.",
-      }),
-      source: sourceParameter(sourceIds),
-    },
-    { additionalProperties: false },
-  );
+  const tables = Type.Array(Type.String({ minLength: 1 }), {
+    minItems: 1,
+    description: "Table names to describe. Request several at once when that is useful.",
+  });
+  return offersSource(sourceIds)
+    ? Type.Object({ tables, source: sourceParameter(sourceIds) }, { additionalProperties: false })
+    : Type.Object({ tables }, { additionalProperties: false });
 }
 
 type Params = ReturnType<typeof getSecuritySchemaParameters>;
@@ -47,7 +50,11 @@ export function createGetSecuritySchemaTool(
     description,
     parameters: getSecuritySchemaParameters([...sources.sources.keys()]),
     execute: async (_toolCallId, params) => {
-      const { id, source } = resolveToolSource(sources, params.source, GET_SECURITY_SCHEMA.name);
+      const { id, source } = resolveToolSource(
+        sources,
+        requestedSource(params),
+        GET_SECURITY_SCHEMA.name,
+      );
       const { tables } = source;
       const states = source.coverage?.states;
       // With coverage applied, a name turn 0 printed as not queryable is answered as such, rather

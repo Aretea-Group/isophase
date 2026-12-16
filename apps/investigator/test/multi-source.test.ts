@@ -340,6 +340,10 @@ describe("AC12 — provenance and the condition key", () => {
    * repairs, the `source` enum and the coverage wording, in the single move D16 allows. Since the
    * enum, the active source ids are part of the tool schema, so the hash a real run records is the
    * one keyed by its real ids — pinned below beside the profile-only form.
+   *
+   * §12 A4 moved it once more, from `6c1ad4c4a457` and `5dfa16de57e6`: with one active source the
+   * tools no longer offer `source`, after the lab harm check found the argument drew 32 rejected
+   * calls against `main`'s 8.
    */
   test("the single-source Sentinel prompt hash is pinned", () => {
     const sentinel = createSentinelSourceBundle({
@@ -347,9 +351,9 @@ describe("AC12 — provenance and the condition key", () => {
       baseUrl: "http://localhost:8787",
     }).profile;
 
-    expect(computePromptHash(sentinel)).toBe("6c1ad4c4a457");
+    expect(computePromptHash(sentinel)).toBe("f763a152bd38");
     expect(
       computePromptHash({ primaryId: "sentinel", sources: new Map([["sentinel", sentinel]]) }),
-    ).toBe("5dfa16de57e6");
+    ).toBe("9b3097c77036");
   });
 });
