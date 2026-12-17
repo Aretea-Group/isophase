@@ -6,11 +6,11 @@ import {
   INVENTORY_TTL_MS,
   TtlCache,
 } from "../src/coverage-cache.ts";
-import { DefenderClient, SentinelApiClient } from "../src/index.ts";
+import { AzureSentinelClient, DefenderClient, SentinelApiClient } from "../src/index.ts";
 
 /**
  * PRD-13 AC13 — coverage caching (D12, D13) and the empty-check legs (D8), against local HTTP
- * servers standing in for Graph and Mock Sentinel. The clock is `setSystemTime`.
+ * servers standing in for Graph, Azure Monitor and Mock Sentinel. The clock is `setSystemTime`.
  */
 
 const START = new Date("2026-12-15T12:00:00Z");
@@ -265,5 +265,232 @@ describe("PRD-13 AC13 — Mock Sentinel coverage and schema", () => {
     await client.getSchema();
     expect(paths.filter((path) => path === "/coverage")).toHaveLength(2);
     expect(paths.filter((path) => path === "/schema")).toHaveLength(1);
+  });
+});
+
+/** An Azure Monitor stand-in: `/metadata`, the `Usage` query and `take 1 | count` batches. */
+function azureMonitor(answer: {
+  tables: { name: string; timespanColumn?: string }[];
+  usage: () => string[] | "fail";
+  /** A leg's count, `undefined` to drop it as `isfuzzy` would, or "fail" to fail its whole batch. */
+  count: (table: string) => number | undefined | "fail";
+}): { client: AzureSentinelClient; queries: string[]; metadataCalls: () => number } {
+  const queries: string[] = [];
+  let metadataCalls = 0;
+  const server = Bun.serve({
+    port: 0,
+    fetch: async (request) => {
+      if (new URL(request.url).pathname.endsWith("/metadata")) {
+        metadataCalls += 1;
+        return Response.json({
+          tables: answer.tables.map((table) => ({ ...table, columns: [] })),
+          workspaces: [{ id: "ws", name: "ws", resourceId: "/ws" }],
+        });
+      }
+      const { query } = (await request.json()) as { query: string };
+      queries.push(query);
+      const failure = Response.json(
+        { error: { code: "TooManyRequests", message: "Too many requests" } },
+        { status: 429 },
+      );
+      if (query.startsWith("Usage")) {
+        const usage = answer.usage();
+        if (usage === "fail") return failure;
+        return Response.json({
+          tables: [
+            {
+              name: "PrimaryResult",
+              columns: [{ name: "DataType", type: "string" }],
+              rows: usage.map((name) => [name]),
+            },
+          ],
+        });
+      }
+      const legs = [...query.matchAll(/extend Table = "(\w+)"/g)].map((match) => match[1] ?? "");
+      const counts = legs.map((table) => [table, answer.count(table)] as const);
+      if (counts.some(([, count]) => count === "fail")) return failure;
+      return Response.json({
+        tables: [
+          {
+            name: "PrimaryResult",
+            columns: [
+              { name: "Table", type: "string" },
+              { name: "Count", type: "long" },
+            ],
+            rows: counts.flatMap(([table, count]) => (count === undefined ? [] : [[table, count]])),
+          },
+        ],
+      });
+    },
+  });
+  const original = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    (input: string | Request | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return original(url.replace("https://api.loganalytics.azure.com", server.url.origin), init);
+    },
+    { preconnect: original.preconnect.bind(original) },
+  );
+  cleanups.push(() => {
+    globalThis.fetch = original;
+    server.stop();
+  });
+  return {
+    client: new AzureSentinelClient({ credential, workspaceId: "ws" }),
+    queries,
+    metadataCalls: () => metadataCalls,
+  };
+}
+
+const confirmations = (queries: string[]) => queries.filter((query) => query.startsWith("union"));
+
+describe("PRD-13 AC13 — Azure coverage", () => {
+  test("`Usage` only proposes: its tables stay available, and a candidate is empty only when its leg reports 0", async () => {
+    setSystemTime(START);
+    const { client, queries } = azureMonitor({
+      tables: [
+        { name: "SigninLogs", timespanColumn: "TimeGenerated" },
+        { name: "Usage", timespanColumn: "TimeGenerated" },
+        { name: "Anomalies", timespanColumn: "TimeGenerated" },
+        { name: "AzureActivity", timespanColumn: "TimeGenerated" },
+        { name: "Heartbeat", timespanColumn: "TimeGenerated" },
+      ],
+      usage: () => ["SigninLogs"],
+      // `Usage` does not name itself, though it holds rows; Heartbeat's leg was dropped.
+      count: (table) =>
+        new Map([
+          ["Usage", 1],
+          ["Anomalies", 1],
+          ["AzureActivity", 0],
+        ]).get(table),
+    });
+
+    const coverage = await client.getCoverage();
+
+    expect(coverage.tables).toEqual({
+      SigninLogs: "available",
+      Usage: "available",
+      Anomalies: "available",
+      AzureActivity: "empty",
+      Heartbeat: "available",
+    });
+    expect(queries[0]).toBe("Usage | distinct DataType");
+    // SigninLogs, which `Usage` names, gets no leg; every other table does, time-unbounded.
+    expect(confirmations(queries)).toEqual([
+      'union isfuzzy=true (Usage | take 1 | count | extend Table = "Usage"), (Anomalies | take 1 | count | extend Table = "Anomalies"), (AzureActivity | take 1 | count | extend Table = "AzureActivity"), (Heartbeat | take 1 | count | extend Table = "Heartbeat") | project Table, Count',
+    ]);
+  });
+
+  test("a threshold filters `Usage` and each leg on its timespanColumn; a table without one is never pruned by age", async () => {
+    setSystemTime(START);
+    const { client, queries } = azureMonitor({
+      tables: [
+        { name: "Anomalies", timespanColumn: "TimeGenerated" },
+        { name: "Watchlist", timespanColumn: "LastUpdatedTimeUTC" },
+        { name: "NoClock" },
+        { name: "BadClock", timespanColumn: "Time Generated" },
+      ],
+      usage: () => [],
+      count: () => 0,
+    });
+
+    const coverage = await client.getCoverage("P30D");
+
+    const window = `ago(${30 * 86_400}s)`;
+    expect(queries[0]).toBe(`Usage | where TimeGenerated > ${window} | distinct DataType`);
+    const [confirmation] = confirmations(queries);
+    expect(confirmation).toContain(`(Anomalies | where TimeGenerated > ${window} | take 1 | count`);
+    expect(confirmation).toContain(
+      `(Watchlist | where LastUpdatedTimeUTC > ${window} | take 1 | count`,
+    );
+    // No usable time column: the unbounded leg, so only "no rows at all" can prune it.
+    expect(confirmation).toContain('(NoClock | take 1 | count | extend Table = "NoClock")');
+    expect(confirmation).toContain('(BadClock | take 1 | count | extend Table = "BadClock")');
+    expect(Object.values(coverage.tables)).toEqual(["empty", "empty", "empty", "empty"]);
+  });
+
+  test("candidates go in batches of 200; a failed batch leaves its own tables available", async () => {
+    setSystemTime(START);
+    const names = Array.from({ length: 450 }, (_, index) => `T${index}`);
+    const { client, queries } = azureMonitor({
+      tables: [...names.map((name) => ({ name })), { name: "Bad-Name" }],
+      usage: () => [],
+      // The second batch (T200–T399) fails; every answered leg reports 0.
+      count: (table) =>
+        Number(table.slice(1)) >= 200 && Number(table.slice(1)) < 400 ? "fail" : 0,
+    });
+
+    const coverage = await client.getCoverage();
+
+    expect(confirmations(queries)).toHaveLength(3);
+    expect(coverage.tables["T0"]).toBe("empty");
+    expect(coverage.tables["T250"]).toBe("available");
+    expect(coverage.tables["T449"]).toBe("empty");
+    // A name that fails the identifier check is never interpolated, and stays available.
+    expect(queries.some((query) => query.includes("Bad-Name"))).toBe(false);
+    expect(coverage.tables["Bad-Name"]).toBe("available");
+  });
+
+  test("when every batch fails, coverage fails, is not cached, and is not re-issued for five minutes", async () => {
+    setSystemTime(START);
+    let fail = true;
+    const { client, queries } = azureMonitor({
+      tables: [{ name: "Anomalies", timespanColumn: "TimeGenerated" }],
+      usage: () => [],
+      count: () => (fail ? "fail" : 1),
+    });
+
+    await expect(client.getCoverage()).rejects.toThrow();
+    await expect(client.getCoverage()).rejects.toThrow();
+    expect(confirmations(queries)).toHaveLength(1);
+
+    fail = false;
+    setSystemTime(new Date(START.getTime() + COVERAGE_FAILURE_BACKOFF_MS + 1));
+    expect((await client.getCoverage()).tables["Anomalies"]).toBe("available");
+    expect(confirmations(queries)).toHaveLength(2);
+  });
+
+  test("a failed `Usage` query fails coverage without issuing a confirmation", async () => {
+    setSystemTime(START);
+    const { client, queries } = azureMonitor({
+      tables: [{ name: "Anomalies", timespanColumn: "TimeGenerated" }],
+      usage: () => "fail",
+      count: () => 0,
+    });
+    await expect(client.getCoverage()).rejects.toThrow();
+    expect(confirmations(queries)).toHaveLength(0);
+  });
+
+  test("Given cached coverage, When each lifetime passes, Then the next request refetches that call only", async () => {
+    setSystemTime(START);
+    const { client, queries, metadataCalls } = azureMonitor({
+      tables: [{ name: "Anomalies", timespanColumn: "TimeGenerated" }],
+      usage: () => [],
+      count: () => 0,
+    });
+    const usageCalls = () => queries.filter((query) => query.startsWith("Usage")).length;
+
+    await Promise.all([client.getCoverage(), client.getCoverage(), client.getSchema()]);
+    await client.getCoverage();
+    await client.getCoverage("P30D");
+    expect([metadataCalls(), usageCalls()]).toEqual([1, 2]);
+
+    setSystemTime(new Date(START.getTime() + EMPTY_CHECK_TTL_MS + 1));
+    await client.getCoverage();
+    expect([metadataCalls(), usageCalls()]).toEqual([1, 3]);
+
+    setSystemTime(new Date(START.getTime() + INVENTORY_TTL_MS + 1));
+    await client.getCoverage();
+    expect([metadataCalls(), usageCalls()]).toEqual([2, 4]);
+  });
+
+  test("a malformed threshold is refused before any request", async () => {
+    const { client, queries, metadataCalls } = azureMonitor({
+      tables: [],
+      usage: () => [],
+      count: () => 0,
+    });
+    await expect(client.getCoverage("P1M")).rejects.toThrow(/ISO 8601 duration/);
+    expect([metadataCalls(), queries.length]).toEqual([0, 0]);
   });
 });

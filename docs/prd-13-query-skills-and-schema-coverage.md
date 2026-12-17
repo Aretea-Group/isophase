@@ -314,7 +314,8 @@ effect-size threshold is set.
   - `inaccessible`:
     - Defender: a candidate table that did not resolve. Missing and unlicensed tables are
       indistinguishable there and are reported as one state, "not queryable in this tenant".
-    - Azure: a table the metadata response's permissions deny.
+    - Azure: ~~a table the metadata response's permissions deny.~~ → §12 A5: none; `/metadata`
+      carries no deny list.
 
   A table absent from the source's inventory stays as today: unlisted, with the unknown-table error
   from G6. With the flag on, an `inaccessible` name is the exception: `get_security_schema` returns
@@ -554,7 +555,7 @@ effect-size threshold is set.
 
 | Connector | Inventory | Inaccessible | Empty |
 |---|---|---|---|
-| Azure | `/metadata` (already called) | `permissions` deny list (F4) | `Usage` by `DataType` for candidates, confirmed by batched time-unbounded `take 1` legs when F3 requires it; with a threshold, `max(timespanColumn)` per candidate |
+| Azure | `/metadata` (already called) | ~~`permissions` deny list (F4)~~ → none (§12 A5) | `Usage` by `DataType` for candidates, confirmed by batched time-unbounded `take 1` legs when F3 requires it; with a threshold, `max(timespanColumn)` per candidate |
 | Defender | the existing `getschema` union | candidates minus resolved | one `isfuzzy` union of `take 1` legs ~~over `min(threshold, 30 d)`~~ → unfiltered, or over `min(threshold, 30 d)` with a threshold (§12 A1) |
 | Mock Sentinel | `/schema` | none | new `GET /coverage[?pruneAfter=]` |
 
@@ -592,8 +593,29 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
   covers,** including non-billable tables, keyed by table name in `DataType`. That span can be
   shorter than a table's retention, which is why D8 confirms candidates. *Unverified* — AC6 and
   AC12 depend on it. Phase 0b.
+  **Measured 2026-12-17, Phase 0b's Azure half, one workspace — `Verified`, with one exception:**
+  - `/metadata` listed 859 tables. `Usage` spanned 90 days, the retention every table has here, and
+    named 19 of them, each of which holds rows.
+  - **`Usage` does not name itself,** though it holds rows. Pruned on `Usage` alone, it would have
+    been hidden; D8's confirmation kept it.
+  - **Confirmation, cold:** the other 840 candidates as time-unbounded `take 1` legs took 1.1 s in
+    one query, 2.2 s in batches of 200 four at a time, and 3.7 s in batches of 100. Every leg
+    answered and none failed. No candidate other than `Usage` held a row.
+  - **With a threshold:** all 859 tables as legs filtered on `timespanColumn` took 4.4 s at `P30D`
+    and 4.9 s at `P14D`, batches of 200 run one after another. Both inside D13's 20-second bar.
+  - **Basic plan:** every table here is on the Analytics plan, so a Basic-plan leg was not
+    measured. A batch it failed would leave only that batch's tables `available` (D9).
+- **F4 — The Azure `/metadata` response carries a per-table `timespanColumn` and a `permissions`
 - **F4 — The Azure `/metadata` response carries a per-table `timespanColumn` and a `permissions`
   deny list,** today discarded at `azure.ts:41-55`. *Unverified* — AC6 depends on it. Phase 0b.
+  **Measured 2026-12-17, Phase 0b's Azure half, one workspace — half falsified:**
+  - **`timespanColumn` is there:** on all 859 tables, `TimeGenerated` on every one.
+  - **No `permissions` member and no per-table retention.** The response has `tables`,
+    `tableGroups` and `workspaces` only, for an identity holding `Log Analytics Reader` on the whole
+    workspace.
+  - **The replacement (§12 A5):** Azure reports no `inaccessible` table, since a table the identity
+    may not read is one `/metadata` does not list. As D21 already provides, Azure gets no retention
+    notice.
 - **F5 — Defender silently drops unresolvable legs inside `union isfuzzy=true`.** *Verified*
   through PRD-8's live probe and `getSchema` in production since then. Measured again 2026-12-15:
   the 41-leg union resolved 35 tables and dropped 6 without failing.
@@ -935,7 +957,8 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
   the flag-off condition key `a34536` of a scripted Mock Sentinel run.
 - **Built for Mock Sentinel and Defender. Azure reports `unsupported`** — today's behaviour — until
   Phase 0b's Azure half verifies F3 and F4, which its design rests on. None of Phase 2's criteria
-  needs it; AC6 and AC12 do.
+  needs it; AC6 and AC12 do. → 2026-12-17: Phase 0b's Azure half ran (§4.4 F3, F4) and Azure
+  coverage is built (§12 A5).
 
 ## 7. Observability
 
@@ -985,7 +1008,7 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       threshold shorter than a lab table's age, Then that table is `empty`. A lab table with no
       `datetime` column stays `available`. _(test: integration, Kusto Emulator)_
       _(evidence: apps/mock-sentinel/test/integration/coverage.test.ts:54–89 · bun test apps/mock-sentinel/test/integration/coverage.test.ts, Kusto Emulator · 2026-12-15)_
-- [ ] **AC6** — Given the live Azure workspace with the flag on, When one alert is investigated,
+- [x] **AC6** — Given the live Azure workspace with the flag on, When one alert is investigated,
       Then:
       - turn 0's `<available_tables>` holds every table Phase 0b proved to hold rows, at any age;
       - no table is pruned that a time-unbounded `take 1` finds rows in;
@@ -994,6 +1017,7 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
       - the artifact records `outcome: "applied"` with counts matching the turn-0 block.
 
       _(test: live, Azure workspace)_
+      _(evidence: apps/investigator/test/integration/coverage-azure.live.test.ts — one alert 27.9 days old, default run: 859 tables, the 20 a direct time-unbounded take 1 finds rows in all listed, 839 counted on the empty line, `applied` with available 20, empty 839, inaccessible 0; get_security_schema on an empty table gave its columns then the holds-no-rows line · AZURE_SENTINEL_LIVE_TEST=true INVESTIGATOR_LIVE_RUN_TEST=true bun test apps/investigator/test/integration/coverage-azure.live.test.ts, live Azure workspace, openai/gpt-5.6-luna · 2026-12-17)_
 - [x] **AC7** — Given the live Defender tenant with the flag on, When one alert is investigated,
       Then:
       - every candidate table that did not resolve is named as not queryable;
@@ -1028,11 +1052,14 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
 - [x] **AC11** — Given an unknown table name, When `get_security_schema` is called, Then the error
       lists at most five names, closest first, and never the full inventory. _(test: unit)_
       _(evidence: apps/investigator/test/repairs.test.ts:63–77 · bun test apps/investigator/test/repairs.test.ts · 2026-12-15)_
-- [ ] **AC12** — Given the live Azure workspace with `INVESTIGATOR_SCHEMA_PRUNE_AFTER=P30D`, When
+- [x] **AC12** — Given the live Azure workspace with `INVESTIGATOR_SCHEMA_PRUNE_AFTER=P30D`, When
       one alert is investigated, Then a table whose newest row is older than 30 days is counted on
-      the "no rows newer than P30D" line, though the default run lists it. And Given an alert older
-      than 30 days, Then the age prune is skipped and that table is listed.
+      the "no rows newer than P30D" line, though the default run lists it. ~~And Given an alert older
+      than 30 days, Then the age prune is skipped and that table is listed.~~ → §12 A5: And Given
+      a threshold shorter than the alert's age, Then the age prune is skipped and that table is
+      listed.
       _(test: live, Azure workspace)_
+      _(evidence: apps/investigator/test/integration/coverage-azure.live.test.ts — same alert and process: at P30D `agePrune: applied`, Anomalies, whose newest row is older than 30 days, counted among 840 on the newer-than-P30D line while the default run listed it, every table with a recent row listed; at PT334H, shorter than the alert's age per §12 A5, `agePrune: skipped` and turn 0 identical to the default run, Anomalies listed · AZURE_SENTINEL_LIVE_TEST=true INVESTIGATOR_LIVE_RUN_TEST=true bun test apps/investigator/test/integration/coverage-azure.live.test.ts, live Azure workspace, openai/gpt-5.6-luna · 2026-12-17)_
 - [x] **AC13** — Given a connector with cached coverage, When the clock (bun:test `setSystemTime`)
       passes each lifetime, Then:
       - the next request refetches;
@@ -1381,3 +1408,18 @@ it is dropped from both arms, and the drop is recorded in §6.
     A4's values.
   - **Under D19,** the revised arm B is re-run in full on fresh draws against arm A, under §6's
     pre-registration unchanged. The failed run stays recorded in §6.
+- **A5 — 2026-12-17 — Azure coverage is built and proven on the workspace's own alert.** The
+  maintainer asked how to create a service principal for AC6 and AC12. The Defender app
+  registration already held `Log Analytics Reader` on the tenant's one Sentinel workspace, so none
+  was needed. That workspace holds one alert, 28 days old, and AC12's second clause asked for one
+  older than 30 days. The user answered: "Wait, so you're saying essentially we are not blocked by
+  Sentinel? If that is the case, we don't have to wait for one then older than 30 days, just use a
+  younger one and do the implementation and testing end-to-end."
+  - **What it changes:** AC12's second clause becomes "a threshold shorter than the alert's age".
+    It is the same guard: D10 compares the alert's age with the threshold, not with 30 days. The
+    first clause still runs at `P30D`.
+  - **What it builds:** Azure's `getCoverage`, which Phase 2 left `unsupported` until Phase 0b's
+    Azure half (§6), as D8 and §4.3 designed it, with one change. F4's `permissions` deny list
+    does not exist, so Azure reports nothing `inaccessible`, and §4.3's Azure "Inaccessible" cell
+    is void.
+  - **Batching, from Phase 0b's timings:** 200 legs to a query, four queries at once.

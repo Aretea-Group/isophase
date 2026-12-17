@@ -469,7 +469,9 @@ runs refuse artifact paths outside ignored `.data/`.
 A live workspace returns its whole table catalogue, not only the tables holding data — one lab
 workspace listed 833 where about ten held anything, against Mock Sentinel's 23. Only table names
 reach the agent's opening context, so the cost is ~4,500 tokens, noisier than a local run suggests
-but small beside the 40,000 characters one query result may spend. The connector lists at most 500
+but small beside the 40,000 characters one query result may spend. With
+`INVESTIGATOR_SCHEMA_COVERAGE=true`, the opening context lists only the tables a direct check finds
+rows in, and counts the rest; on one workspace that was 20 of 859. The connector lists at most 500
 alerts and fails visibly rather than truncating.
 
 Run the model-free live boundary check before a real investigation:
