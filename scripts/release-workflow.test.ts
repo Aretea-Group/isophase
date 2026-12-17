@@ -22,15 +22,22 @@ interface Job {
   permissions?: Record<string, string>;
   steps: Step[];
 }
+type Triggers = Record<string, { branches?: string[] } | null>;
 interface Workflow {
-  /** YAML reads a bare `on` as the boolean `true`, so the trigger map lands under that key. */
-  true: Record<string, { branches?: string[] } | null>;
+  /**
+   * The trigger map. Bun 1.4 parses YAML 1.2, where a bare `on` is the string key `on`. Bun 1.3
+   * parsed it as YAML 1.1's boolean `true`, so the map landed under `true`. Both are read, so the
+   * test holds on either side of a Bun upgrade.
+   */
+  on?: Triggers;
+  true?: Triggers;
   permissions: Record<string, string>;
   jobs: Record<string, Job>;
 }
 
 const text = await Bun.file(join(WORKFLOWS, "release.yml")).text();
 const workflow = Bun.YAML.parse(text) as Workflow;
+const triggers = workflow.on ?? workflow.true ?? {};
 const releasePlease = workflow.jobs["release-please"];
 const publish = workflow.jobs["publish"];
 const runs = (publish?.steps ?? []).map((step) => step.run ?? "").filter((run) => run !== "");
@@ -44,8 +51,8 @@ const runs = (publish?.steps ?? []).map((step) => step.run ?? "").filter((run) =
  */
 describe("AC29 — release.yml", () => {
   test("triggers only on pushes to main", () => {
-    expect(Object.keys(workflow.true)).toEqual(["push"]);
-    expect(workflow.true["push"]?.branches).toEqual(["main"]);
+    expect(Object.keys(triggers)).toEqual(["push"]);
+    expect(triggers["push"]?.branches).toEqual(["main"]);
   });
 
   test("the workflow default is read-only; only release-please can write", () => {
