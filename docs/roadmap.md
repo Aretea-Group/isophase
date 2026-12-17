@@ -37,8 +37,10 @@ The order:
    Alongside: §1 run analytics as a file-based reader of what the sweep produces. Start recruiting
    analysts for the §5 study now, because it has the longest lead time.
 3. **Quality and tenant evidence (1.x minors).** In this order:
-   1. §3 KQL skill: the cheapest quality hypothesis, a hash-only change.
-   2. §3 schema discovery v0, ADR first.
+   1. ~~§3 KQL skill: the cheapest quality hypothesis, a hash-only change.~~ *Delivered by PRD-13
+      (ADR 016), 2026-12-17.*
+   2. ~~§3 schema discovery v0, ADR first.~~ *Delivered by PRD-13 (ADR 016), 2026-12-17, behind a
+      flag that stays off by default.*
    3. §1 verdict read-back from Defender, which gives an agreement rate on unscored live runs and the
       Benign Positive rate.
    4. §5's renderer-only layout rework, informed by the study.
@@ -158,53 +160,44 @@ and the live two-source run showed no ill effect — but it removes the "two sma
 this section previously rested on.
 
 What it exposes instead is a signal-quality problem rather than a budget one: of those 833 workspace
-tables, roughly ten held any data, so the agent is invited to query hundreds of empty ones. That, and
-what `get_security_schema` costs once the agent pulls column lists, are the halves this section still
-exists to solve.
+tables, roughly ten held any data, so the agent is invited to query hundreds of empty ones. PRD-13
+solved that half behind a flag (below). What `get_security_schema` costs once the agent pulls
+column lists is the half this section still exists to solve.
 
-**Schema discovery at investigation start.** *Priority, 2026-12-12.* Before investigating, inspect
-the relevant tables the workspace actually exposes: columns and types, the time field, the coverage
-window and candidate correlation keys, using a small bounded sample where needed. The point is to
-tell apart four states that the agent currently reads as the same negative evidence:
+**Schema discovery v0 and the KQL skill: delivered by PRD-13** (ADR 016), 2026-12-17:
+* Query guidance is three bundled agentskills.io `SKILL.md` files under
+  `apps/investigator/skills/`, force-loaded by the harness as named Pi sections on a source's first
+  use. `query-instructions.ts` is gone.
+* Tool repairs: a failed query's error gains the table's real columns, closest first; a mistyped
+  table name gets the five closest; `source` is offered only when several sources are active.
+* Behind `INVESTIGATOR_SCHEMA_COVERAGE`, off by default because it is a developer aid, turn 0 lists
+  only the tables holding data and names those the tenant cannot query, for Mock Sentinel, Defender
+  and Azure. The cache, the 20-second budget and the opt-in age threshold are in ADR 016 §7–§8.
+* Every run records per-class query outcomes. Every coverage text is hashed and both settings are
+  in `config`, which settles the hash hazard this section used to describe.
+* Of the four states the agent confused, *missing*, *inaccessible* (Defender only; Azure's metadata
+  carries no permissions list) and *empty* are told apart. *Stale*, a table with data but none near
+  the alert, was rejected: it hides tables that ingest rarely (ADR 016 §5). Candidate correlation
+  keys stay out under `AGENTS.md` §10.
 
-* *missing*: the table is not in the workspace
-* *inaccessible*: Defender's "Failed to resolve table" for an unlicensed workload, which
-  `query-instructions.ts` already calls out
-* *empty*: the table exists but holds no rows
-* *stale*: the table has data, but none in the alert's window
-
-This is the signal-quality problem above (833 tables, about ten with data), approached from the
-agent's side. It builds on `get_security_schema`, which returns column names and types and nothing
-about coverage. The schema is fetched once per *investigation*, not per process, which in a watch
-loop means one schema call per alert, so a cache belongs here too. Part of the inaccessible state is
-already computed and then discarded: the Defender client probes its candidate tables with
-`union isfuzzy=true` and silently drops the unlicensed ones.
-
-A v0 is that dropped list, an empty-table prune for Azure workspaces, and the cache, behind a
-recorded `config` flag. Sampling waits until v0 shows value on a live workspace. Leave candidate
-correlation keys out: computed by the harness, they would be the semantic interpretation that
-`get-security-schema.ts` and `AGENTS.md` §10 rule out.
-
-**Hash hazard.** `computePromptHash` renders the context template with empty table lists, and
-tool-result formats are not hashed at all. Coverage put into per-table lines or delivered through
-tool output would change the agent *without* moving the condition key, and old and new runs would
-silently merge. The PRD must force a key change through template text or a `config` field.
-
-**A KQL skill.** *Priority, 2026-12-12.* Written guidance on bounded, evidence-first queries in
-Defender and Sentinel:
-
-* filter by time and entity before joins
-* check key uniqueness and join cardinality
-* prefer stable identifiers over display names or IP coincidence
-* report partial results, timeouts and gaps as such
-
-Its home already exists. The per-source overlays in `apps/investigator/src/query-instructions.ts`
-are loaded on a source's first use, so the initial prompt stays free of query tactics. They cover
-row limits, aggregation, column projection and aggregate naming, and say nothing about joins or
-cardinality. One
-hazard: worked examples must not come from scored scenarios. A prompt that shows a scenario's
-discriminating query teaches the agent the answer key that `AGENTS.md` keeps one-way. Any change
-there moves the prompt hash.
+Still open:
+* **Skill rules held back for evidence.** Join and key cardinality, stable identifiers over display
+  names or IP coincidence, case-sensitivity, and `has` against `contains`. Each is added when traces
+  show the agent failing on it in at least two scenarios or alerts, or a published source supports
+  it (PRD-13 G2). Worked examples must never come from scored scenarios, and any change moves the
+  prompt hash.
+* **Azure error wording.** The query-outcome classifier was tuned on Defender and lab errors.
+  Unrecognised Azure messages fall to `other`; tune it on ordinary live Azure traces.
+* **A no-guidance arm.** Running the lab with no skills at all would show what the guidance itself
+  buys. It did not change PRD-13's decision, so it was never run.
+* **Sample values and distinct-value hints.** Deferred until coverage shows value live, and these are
+  attacker-writable text in turn 0. The pilot found no zero-row result caused by a mismatched value,
+  so the case for them is weak.
+* **Text search over table and column names** (a `match` parameter on `get_security_schema`).
+* **Moving the table list ahead of the alert,** so a sweep can reuse a cached prompt. It touches
+  PRD-2 §8 and needs its own decision.
+* **Basic and Auxiliary plan tables** through Azure's `/search` endpoint. Coverage confirms Analytics
+  tables only.
 
 ### 4. Safe Web Search Harness
 
@@ -233,6 +226,9 @@ Still open:
   (`@kusto/language-service-next`, the JavaScript build of Kusto.Language), resolving function
   symbols instead of spellings. Three review rounds each found a new spelling the text match
   missed, and the parser also removes the false positives on string literals (ADR 015 residuals)
+* once the parser is in, check a query's column references against the cached schema before
+  sending it (PRD-13 §3). It saves an engine call per made-up column, though the model still sees a
+  rejection, so failed calls per investigation do not fall
 
 ### 5. Assessment Contract — What the Console Cannot Show
 
