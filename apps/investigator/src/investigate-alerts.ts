@@ -1,8 +1,7 @@
-import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { SecurityAlert } from "@soc/contracts";
 
 import type { AlertContext, InvestigationResult } from "./contracts/run.ts";
-import type { InvestigationHarness, InvestigationMetrics } from "./harness.ts";
+import type { HarnessEvent, InvestigationHarness, InvestigationMetrics } from "./harness.ts";
 
 export interface InvestigateAlertsOptions {
   harness: Pick<InvestigationHarness, "investigate">;
@@ -11,7 +10,7 @@ export interface InvestigateAlertsOptions {
   /** Called after each alert so a long run can be flushed if it is interrupted. */
   onResult?: (result: InvestigationResult) => void;
   /** Build a per-alert Pi event observer, when tracing is enabled. */
-  createEventSink?: (alert: SecurityAlert) => ((event: AgentEvent) => void) | undefined;
+  createEventSink?: (alert: SecurityAlert) => ((event: HarnessEvent) => void) | undefined;
   /**
    * Stop the run (PRD-5 §6).
    *
@@ -56,9 +55,15 @@ function alertContext(alert: SecurityAlert): AlertContext {
 /** Spread the counters into a result, or nothing at all when the harness never reported any. */
 function recorded(
   metrics: InvestigationMetrics | undefined,
-): Pick<InvestigationResult, "turns" | "toolCalls" | "usage"> {
+): Pick<InvestigationResult, "turns" | "toolCalls" | "usage" | "queryOutcomes" | "schemaCoverage"> {
   if (metrics === undefined) return {};
-  return { turns: metrics.turns, toolCalls: metrics.toolCalls, usage: metrics.usage };
+  return {
+    turns: metrics.turns,
+    toolCalls: metrics.toolCalls,
+    usage: metrics.usage,
+    queryOutcomes: metrics.queryOutcomes,
+    schemaCoverage: metrics.schemaCoverage,
+  };
 }
 
 function describe(error: unknown): { name: string; message: string } {

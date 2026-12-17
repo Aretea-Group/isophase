@@ -1,3 +1,4 @@
+import { isoDurationMs } from "@soc/contracts";
 import { createEnv } from "@t3-oss/env-core";
 import { z } from "zod";
 
@@ -52,6 +53,28 @@ export const env = createEnv({
     INVESTIGATOR_MAX_TURNS: z.coerce.number().int().positive().default(50),
     INVESTIGATOR_TIMEOUT_MS: z.coerce.number().int().positive().default(1_200_000),
     INVESTIGATOR_RESULT_MAX_CHARS: z.coerce.number().int().positive().default(40_000),
+    /**
+     * Schema coverage at investigation start (PRD-13 G3, D14). Off by default: turn 0 then lists
+     * every table, exactly as before. On, each source that can prove it lists only tables holding
+     * data, names the ones this tenant cannot query and counts the empty ones.
+     */
+    INVESTIGATOR_SCHEMA_COVERAGE: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    /**
+     * Opt-in age threshold, an ISO 8601 duration such as `P90D` (D10). Unset, only a table with no
+     * rows at all counts as empty. Set, a table whose newest row is older also counts — never for
+     * a table without a time column, and never for an alert older than the threshold. Lab eras
+     * span 2019 to 2026, so a scored lab run must not set it.
+     */
+    INVESTIGATOR_SCHEMA_PRUNE_AFTER: z
+      .string()
+      .min(1)
+      .refine((value) => isoDurationMs(value) !== undefined, {
+        message: "must be an ISO 8601 duration of days, hours or minutes such as P90D",
+      })
+      .optional(),
     LLAMA_SERVER_BASE_URL: z.string().min(1).optional(),
     LLAMA_SERVER_MODEL: z.string().min(1).optional(),
     LLAMA_SERVER_CONTEXT_WINDOW: z.coerce.number().int().positive().optional(),

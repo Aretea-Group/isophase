@@ -1,3 +1,4 @@
+import { isoDurationMs } from "@soc/contracts";
 import { createEnv } from "@t3-oss/env-core";
 import { z } from "zod";
 
@@ -87,6 +88,28 @@ export function parseInvestigatorEnv(source: Record<string, string | undefined>)
        * exceeds a typical per-minute token budget on its own.
        */
       INVESTIGATOR_RESULT_MAX_CHARS: z.coerce.number().int().positive().default(40_000),
+      /**
+       * Schema coverage at investigation start (PRD-13 G3, D14). Off by default: turn 0 then lists
+       * every table, exactly as before. On, each source that can prove it lists only tables holding
+       * data, names the ones this tenant cannot query and counts the empty ones.
+       */
+      INVESTIGATOR_SCHEMA_COVERAGE: z
+        .enum(["true", "false"])
+        .default("false")
+        .transform((value) => value === "true"),
+      /**
+       * Opt-in age threshold, an ISO 8601 duration such as `P90D` (D10). Unset, only a table with no
+       * rows at all counts as empty. Set, a table whose newest row is older also counts — never for
+       * a table without a time column, and never for an alert older than the threshold. Lab eras
+       * span 2019 to 2026, so a scored lab run must not set it.
+       */
+      INVESTIGATOR_SCHEMA_PRUNE_AFTER: z
+        .string()
+        .min(1)
+        .refine((value) => isoDurationMs(value) !== undefined, {
+          message: "must be an ISO 8601 duration of days, hours or minutes such as P90D",
+        })
+        .optional(),
 
       // Hosted-provider API keys are deliberately absent here. pi-ai reads them straight from the
       // ambient environment, so declaring them would imply this object supplies them. The custom

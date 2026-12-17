@@ -34,6 +34,7 @@ export {
   UrlEntity,
 } from "./entities.ts";
 export { CorpusIdentity } from "./corpus.ts";
+export { CoverageResponse, isoDurationMs, SourceCoverage, TableCoverageState } from "./coverage.ts";
 export { ApiError, ApiErrorCode, apiError } from "./errors.ts";
 export { DependencyStatus, HealthResponse } from "./health.ts";
 export { QueryColumn, QueryRequest, QueryResponse, QueryTable, QueryTruncation } from "./query.ts";

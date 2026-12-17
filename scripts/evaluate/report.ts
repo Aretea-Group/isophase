@@ -54,6 +54,11 @@ export interface Cell {
   impactOk: number;
   impactScored: number;
   failed: number;
+  /**
+   * Flag-on draws whose schema coverage `failed` (PRD-13 D15). Counted here and left out of
+   * `draws` and the score: such a draw saw flag-off context, so it measures the other condition.
+   */
+  coverageFailed: number;
 }
 
 export interface ConditionReport {
@@ -65,6 +70,8 @@ export interface ConditionReport {
   covered: number;
   draws: number;
   failedDraws: number;
+  /** Flag-on draws left out of the scores because coverage failed (PRD-13 D15). */
+  coverageFailedDraws: number;
   brier: number;
   referenceBrier: number;
   skill: number;
@@ -146,6 +153,7 @@ export function buildReport(input: BuildInput): BuiltReport {
   const drawsByCell = new Map<string, Draw[]>();
   const drawsByRun = new Map<string, Draw[]>();
   const runLevelFailures = new Map<string, { runId: string; errorName: string }[]>();
+  const coverageFailedByCell = new Map<string, number>();
 
   for (const run of runs) {
     const condition = conditionOf(run);
@@ -190,10 +198,18 @@ export function buildReport(input: BuildInput): BuiltReport {
           : { totalTokens: result.usage.totalTokens }),
       };
 
+      const key = `${condition.id}::${scenario.id}`;
+      const coverageFailed =
+        run.config?.schemaCoverage === true &&
+        Object.values(result.schemaCoverage ?? {}).some((record) => record.outcome === "failed");
+      if (coverageFailed) {
+        coverageFailedByCell.set(key, (coverageFailedByCell.get(key) ?? 0) + 1);
+        continue;
+      }
+
       if (result.status === "failed") buckets.failed += 1;
       else buckets.scored += 1;
 
-      const key = `${condition.id}::${scenario.id}`;
       drawsByCell.set(key, [...(drawsByCell.get(key) ?? []), draw]);
       drawsByRun.set(run.runId, [...(drawsByRun.get(run.runId) ?? []), draw]);
     }
@@ -225,6 +241,7 @@ export function buildReport(input: BuildInput): BuiltReport {
       impactOk: impactDraws.filter((draw) => draw.actualImpact === scenario.impact).length,
       impactScored: impactDraws.length,
       failed: draws.filter((draw) => draw.status === "failed").length,
+      coverageFailed: coverageFailedByCell.get(key) ?? 0,
     };
     cellsByCondition.set(cell.conditionId, [
       ...(cellsByCondition.get(cell.conditionId) ?? []),
@@ -257,6 +274,9 @@ export function buildReport(input: BuildInput): BuiltReport {
       covered: cells.length,
       draws: draws.length,
       failedDraws: draws.filter((draw) => draw.status === "failed").length,
+      coverageFailedDraws: [...coverageFailedByCell]
+        .filter(([key]) => key.startsWith(`${condition.id}::`))
+        .reduce((sum, [, count]) => sum + count, 0),
       brier,
       referenceBrier: reference,
       skill: reference === 0 ? 0 : 1 - brier / reference,

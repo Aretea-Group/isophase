@@ -9,6 +9,9 @@
 **Amended by:** ADR 015 (§3: unattended publication removed the human adjudication §3 relied on; the
 model may now fetch only search results, every redirect hop is address-checked, envelopes are
 escaped, and egress-capable KQL is refused)
+**Amended by:** [ADR 016](./016-query-skills-and-schema-coverage.md) (§4: with
+`INVESTIGATOR_SCHEMA_COVERAGE` on, coverage facts join table names in turn-0 context, and only the
+tables not proven empty are listed)
 
 ## Context
 
