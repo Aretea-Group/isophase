@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.1.0](https://github.com/Aretea-Group/isophase/compare/v1.0.2...v1.1.0) (2026-12-17)
+
+
+### Features
+
+* **investigator:** PRD-13 — query skills and schema coverage ([e35b48c](https://github.com/Aretea-Group/isophase/commit/e35b48cc6e0fc3574034e0338ed995ae3d555cca))
+* **investigator:** PRD-13 Phase 1 — query skills, tool repairs, one hash move ([f85f370](https://github.com/Aretea-Group/isophase/commit/f85f37085d67fe32e6a5da90feca311282a91b44))
+* **investigator:** PRD-13 Phase 2 — schema coverage behind a flag ([30953eb](https://github.com/Aretea-Group/isophase/commit/30953eb19b315a7fbac85a292fa8be68ce5e0be5))
+* **sentinel-client:** PRD-13 §12 A5 — Azure schema coverage; AC6, AC12 ticked ([09e19da](https://github.com/Aretea-Group/isophase/commit/09e19da73c1dd2b52d7393d03731121f6c9385aa))
+
+
+### Bug Fixes
+
+* **infra:** copy the cli workspace manifest into the mock-sentinel image ([ee5cb87](https://github.com/Aretea-Group/isophase/commit/ee5cb87931d26b16b4817566520c9c78e7c7565f))
+* **investigator:** PRD-13 §12 A4 — offer `source` only with several sources ([ef947ff](https://github.com/Aretea-Group/isophase/commit/ef947ff300791881d080b73a000eea69bd9f3348))
+* **investigator:** PRD-13 build review — trace coverage calls, label, docs ([4e5c2d6](https://github.com/Aretea-Group/isophase/commit/4e5c2d6e14d7ad3bb379289f37fcbc8b65242440))
+
 ## [1.0.2](https://github.com/Aretea-Group/isophase/compare/v1.0.1...v1.0.2) (2026-12-15)
 
 
