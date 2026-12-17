@@ -428,6 +428,10 @@ export class AzureSentinelClient implements SecurityDataSource {
         `Coverage threshold must be an ISO 8601 duration such as P90D; got "${pruneAfter}".`,
       );
     }
+    const cache = {
+      inventory: this.#metadata.has("") ? "hit" : "miss",
+      emptyCheck: this.#emptyCheck.has(pruneAfter ?? "") ? "hit" : "miss",
+    } as const;
     const metadata = await this.#getMetadata();
     this.#workspace(metadata);
     const windowSeconds = thresholdMs === undefined ? undefined : Math.floor(thresholdMs / 1000);
@@ -438,6 +442,7 @@ export class AzureSentinelClient implements SecurityDataSource {
       tables: Object.fromEntries(
         metadata.tables.map((table) => [table.name, empty.has(table.name) ? "empty" : "available"]),
       ),
+      cache,
     };
   }
 
@@ -467,14 +472,20 @@ export class AzureSentinelClient implements SecurityDataSource {
       legs,
       CONFIRM_BATCH_LEGS,
       CONFIRM_CONCURRENCY,
-      async (batch) => this.#postQuery(confirmationQuery(batch, windowSeconds)),
+      async (batch) => {
+        const result = await this.#postQuery(confirmationQuery(batch, windowSeconds));
+        // A 200 carrying an error is a failed batch, whatever legs it did return: nothing is
+        // proven about what the error cut short, so its tables stay `available` (D9).
+        if (result.error !== undefined) {
+          throw new SentinelApiError("query_error", 200, diagnostic(result.error));
+        }
+        return result;
+      },
     );
     const failure = settled.find((result) => result.status === "rejected");
     if (failure !== undefined && settled.every((result) => result.status === "rejected")) {
       throw failure.reason;
     }
-    // A 200 can carry a partial error beside the legs that did answer; each of those is still a
-    // direct count, so it is read, and every leg absent from it stays `available`.
     return new Set(
       settled.flatMap((result) =>
         result.status === "fulfilled"

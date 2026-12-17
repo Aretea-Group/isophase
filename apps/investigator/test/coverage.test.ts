@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   fauxAssistantMessage,
@@ -11,9 +14,10 @@ import {
 import type { SourceCoverage, SecurityAlert } from "@soc/contracts";
 import type { SecurityDataSource } from "@soc/sentinel-client";
 
-import type { SchemaCoverageSettings } from "../src/coverage.ts";
+import type { SchemaCoverageEvent, SchemaCoverageSettings } from "../src/coverage.ts";
 import { InvestigationHarness, type InvestigationMetrics } from "../src/harness.ts";
 import type { SecuritySourceProfile } from "../src/source-profile.ts";
+import { createTracer } from "../src/trace.ts";
 import { TEST_SOURCE_PROFILE } from "./fixtures/source.ts";
 
 /**
@@ -93,7 +97,12 @@ async function investigate(options: {
   profile?: SecuritySourceProfile;
   calls?: ReturnType<typeof fauxToolCall>[];
   analystContext?: string;
-}): Promise<{ turn0: string; contexts: Context[]; metrics: InvestigationMetrics | undefined }> {
+}): Promise<{
+  turn0: string;
+  contexts: Context[];
+  metrics: InvestigationMetrics | undefined;
+  coverageEvents: SchemaCoverageEvent[];
+}> {
   const faux = fauxProvider();
   const contexts: Context[] = [];
   faux.setResponses([
@@ -110,6 +119,7 @@ async function investigate(options: {
   ]);
   const bundle = { client: options.source, profile: options.profile ?? TEST_SOURCE_PROFILE };
   let metrics: InvestigationMetrics | undefined;
+  const coverageEvents: SchemaCoverageEvent[] = [];
   await new InvestigationHarness({
     securitySources: { sources: new Map([["fixture", bundle]]), primary: bundle },
     webSearch: { search: async () => [] },
@@ -120,6 +130,9 @@ async function investigate(options: {
     schemaCoverage: options.settings,
   }).investigate(options.alert ?? alertAt(DAY), {
     onMetrics: (value) => (metrics = value),
+    onEvent: (event) => {
+      if (event.type === "schema_coverage") coverageEvents.push(event);
+    },
     ...(options.analystContext === undefined ? {} : { analystContext: options.analystContext }),
   });
   const first = contexts[0]?.messages.find((message) => message.role === "user");
@@ -127,7 +140,7 @@ async function investigate(options: {
     typeof first?.content === "string"
       ? first.content
       : (first?.content ?? []).map((part) => (part.type === "text" ? part.text : "")).join("");
-  return { turn0, contexts, metrics };
+  return { turn0, contexts, metrics, coverageEvents };
 }
 
 /** The tables section of turn 0, from the opening tag to the end of the message. */
@@ -258,6 +271,18 @@ describe("PRD-13 AC15 — turn 0 with coverage on", () => {
     expect(metrics?.schemaCoverage["fixture"]?.outcome).toBe("failed");
   });
 
+  test("a failure with a threshold set records the age prune as skipped: no prune happened", async () => {
+    const { metrics } = await investigate({
+      source: new ScriptedCoverageSource(() => "fail"),
+      settings: { enabled: true, pruneAfter: "P30D" },
+      alert: alertAt(DAY),
+    });
+    expect(metrics?.schemaCoverage["fixture"]).toMatchObject({
+      outcome: "failed",
+      agePrune: "skipped",
+    });
+  });
+
   test("an analyst premise containing <table_coverage> reaches the model stripped", async () => {
     const { turn0 } = await investigate({
       source: new ScriptedCoverageSource(() => BOTH),
@@ -349,5 +374,82 @@ describe("PRD-13 AC23 — the retention notice", () => {
     });
     expect(turn0).not.toContain("retention");
     expect(metrics?.schemaCoverage["fixture"]?.retentionNotice).toBeUndefined();
+  });
+});
+
+describe("PRD-13 §7 — coverage in the trace", () => {
+  test("an applied call is traced with its counters, duration and cache use per fact", async () => {
+    const { coverageEvents } = await investigate({
+      source: new ScriptedCoverageSource(() => ({
+        ...B_EMPTY,
+        cache: { inventory: "hit", emptyCheck: "miss" },
+      })),
+      settings: ON,
+    });
+    expect(coverageEvents).toHaveLength(1);
+    expect(coverageEvents[0]).toMatchObject({
+      type: "schema_coverage",
+      source: "fixture",
+      outcome: "applied",
+      available: 2,
+      empty: 1,
+      cache: { inventory: "hit", emptyCheck: "miss" },
+    });
+    expect(typeof coverageEvents[0]?.durationMs).toBe("number");
+  });
+
+  test("a failed call is traced with why; with the flag off nothing is traced", async () => {
+    const failed = await investigate({
+      source: new ScriptedCoverageSource(() => "fail"),
+      settings: ON,
+    });
+    expect(failed.coverageEvents[0]).toMatchObject({
+      outcome: "failed",
+      error: "coverage unavailable",
+    });
+    expect(typeof failed.coverageEvents[0]?.durationMs).toBe("number");
+
+    const off = await investigate({
+      source: new ScriptedCoverageSource(() => NONE),
+      settings: { enabled: false },
+    });
+    expect(off.coverageEvents).toEqual([]);
+  });
+
+  test("the tracer writes the record to the transcript and narrates one line", () => {
+    const dir = mkdtempSync(join(tmpdir(), "coverage-trace-"));
+    try {
+      const lines: string[] = [];
+      const tracer = createTracer({
+        runId: "run",
+        alertId: "alert",
+        dir,
+        console: true,
+        log: (line) => lines.push(line),
+      });
+      tracer.onEvent({
+        type: "schema_coverage",
+        source: "sentinel",
+        outcome: "applied",
+        agePrune: "applied",
+        available: 20,
+        empty: 839,
+        inaccessible: 0,
+        durationMs: 2140,
+        cache: { inventory: "miss", emptyCheck: "hit" },
+      });
+      const [record] = readFileSync(tracer.path, "utf8").trim().split("\n");
+      expect(JSON.parse(record ?? "{}")).toMatchObject({
+        type: "schema_coverage",
+        source: "sentinel",
+        durationMs: 2140,
+        cache: { inventory: "miss", emptyCheck: "hit" },
+      });
+      expect(lines).toEqual([
+        "  ├─ coverage sentinel: applied (age prune applied, 2140 ms, inventory miss, empty check hit)",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

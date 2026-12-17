@@ -28,6 +28,12 @@ export class TtlCache<T> {
     this.#backoffMs = options.failureBackoffMs ?? 0;
   }
 
+  /** Whether `get(key)` would answer from a fresh entry right now, without a call. */
+  has(key: string): boolean {
+    const hit = this.#entries.get(key);
+    return hit !== undefined && Date.now() < hit.expiresAt;
+  }
+
   get(key: string, load: () => Promise<T>): Promise<T> {
     const now = Date.now();
     const hit = this.#entries.get(key);

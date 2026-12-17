@@ -15,6 +15,7 @@ import type { InvestigationSummary } from "./contracts/summary.ts";
 import {
   coverageForSource,
   type SchemaCoverageSettings,
+  type SchemaCoverageEvent,
   type SourceCoverageRecord,
 } from "./coverage.ts";
 import {
@@ -36,13 +37,16 @@ import type { SecuritySourceSet } from "./source-profile.ts";
 import { createInvestigationTools, INVESTIGATION_TOOL_NAMES } from "./tools/index.ts";
 import { QUERY_SECURITY_DATA } from "./tools/query-security-data.ts";
 
+/** What an investigation's event sink receives: Pi's events, plus the harness's own (PRD-13 §7). */
+export type HarnessEvent = AgentEvent | SchemaCoverageEvent;
+
 export interface InvestigateOptions {
   /**
    * Observer for this investigation's Pi events. Off by default: the run artifact is the durable
    * output and a transcript is a debugging aid (PRD-2 §19). Passed per call rather than per
    * harness so a trace belongs to exactly one investigation.
    */
-  onEvent?: (event: AgentEvent) => void;
+  onEvent?: (event: HarnessEvent) => void;
   /**
    * Stop this investigation from outside (PRD-5 §6).
    *
@@ -237,6 +241,11 @@ export class InvestigationHarness {
         }),
       ),
     );
+    for (const [index, [id]] of loaded.entries()) {
+      const view = coverage[index];
+      if (view === undefined || view.record.outcome === "off") continue;
+      options.onEvent?.({ type: "schema_coverage", source: id, ...view.record, ...view.trace });
+    }
     const schemaCoverage = Object.fromEntries(
       loaded
         .map(([id], index) => [id, coverage[index]?.record] as const)

@@ -1,6 +1,6 @@
 # PRD-13 — Query skills and schema coverage
 
-**Status:** Approved — 2026-12-15, design reviewed 2026-12-15 (three rounds; r3 findings applied) and rebuilt on the maintainer's 64-trace pilot; build approved ("yes approve it, fix AC22 and run prd-build"). The test environment (F7) is still pending.
+**Status:** Complete — 2026-12-17: every criterion ticked with evidence, build review findings fixed. Approved 2026-12-15, design reviewed 2026-12-15 (three rounds; r3 findings applied) and rebuilt on the maintainer's 64-trace pilot; build approved ("yes approve it, fix AC22 and run prd-build"). The test environment (F7) was provisioned during the build.
 **Depth:** Deep — two platform facts the design leans on (the Azure `Usage` table and workspace
 metadata permissions) could not be measured during framing, and the build touches a live tenant
 **Produces:** ADR 016 — Query skills and schema coverage
@@ -387,6 +387,9 @@ effect-size threshold is set.
     so per-alert counters there would fragment every cell.
   - **`ConditionFields` gains `schemaCoverage`** (`off`, `on`, or `on/<duration>`), so `--compare`
     shows the axis.
+  - **`agePrune` says whether the threshold was used.** On `failed` or `unsupported` no prune
+    happened, so a set threshold records `skipped` there whatever the alert's age; `outcome` says
+    why. (Clarified 2026-12-17 after the build review: it had recorded `applied`.)
   - **Failed draws are reported, not mixed in.** A flag-on draw whose coverage `failed` saw
     flag-off context. `evaluate` counts such draws per cell and leaves them out of the cell's
     scores.
@@ -515,7 +518,9 @@ effect-size threshold is set.
   overlay versions, models and dates. *Checked when arm A's classes come in; a different mix is
   recorded, and the pre-registered rules stand unchanged.*
 - **A4** — Appending real columns to an unknown-column error makes the next call succeed more often
-  than arm A, with the follow-up defined in G7. *Measured in Phase 3.*
+  than arm A, with the follow-up defined in G7. ~~*Measured in Phase 3.*~~ → Not measured: §12 A2
+  dropped the Defender bench. AC22's replay is the evidence that the appended list holds the
+  meant column.
 - **A3** — In the Training Lab, every table holds data. With the default threshold, flag-on turn 0
   is therefore identical to flag-off, and the lab cannot measure coverage at all. Its value is
   shown live only.
@@ -576,8 +581,9 @@ Mock Sentinel computes coverage inside the Kusto Emulator. Its route joins the p
   Docker daemon for the x86_64 Kusto Emulator, a model provider key, and read-only Azure workspace
   and Defender credentials. Write permissions for publishing must be absent and `PUBLISH_FINDINGS`
   off. Secrets are delivered there and never enter the repository, and run data stays in ignored
-  paths (`.data/`, `/runs/`). *Unverified until provisioned.* Every `integration` and `live`
-  criterion depends on it. Until it exists, only `unit` criteria can be proven.
+  paths (`.data/`, `/runs/`). ~~*Unverified until provisioned.*~~ *Verified 2026-12-17:* every
+  `integration` and `live` criterion ran in it. The Azure identity is the Defender app
+  registration, holding `Log Analytics Reader` on the workspace (§12 A5).
 
 - **F1 — Bun text import, bundling and YAML.** *Verified 2026-12-15.*
   - Bun 1.3.13 imports a `.md` file with `with { type: "text" }`.
@@ -715,12 +721,12 @@ numbers. AC19's Azure half stays dropped (§12 A3).
 
 | Item | Defender bench (primary) | Lab bench (harm only) |
 |---|---|---|
-| Units | *alert list pending: alerts under 30 days old* | the 14 scored scenarios |
-| Baseline (failed per investigation) | 1.33, SD 1.23 (pilot, mixed sources) | *pending* |
+| Units | ~~*alert list pending: alerts under 30 days old*~~ not run (§12 A2) | the 14 scored scenarios |
+| Baseline (failed per investigation) | 1.33, SD 1.23 (pilot, mixed sources) | arm A's own: 1.90 in the re-run |
 | Primary outcome | G7: follow-up success after a failing turn, per alert | none |
 | Minimum informative alerts | **8**; one extension on shortfall, then "inconclusive" | n/a |
-| K draws per alert (user's budget) | *pending* | same K |
-| Smallest effect K can detect (reported, not a bar) | *pending* | n/a |
+| K draws per alert (user's budget) | ~~*pending*~~ not run (§12 A2) | 3 |
+| Smallest effect K can detect (reported, not a bar) | ~~*pending*~~ not run (§12 A2) | n/a |
 | Harm correction | Holm, across all harm tests on both benches | same |
 | Primary test | one-sided sign-flip permutation, α = 0.05; no effect-size threshold | none |
 | Harm tests | per class | per class; per-scenario accuracy |
@@ -808,19 +814,20 @@ whole plan was re-run from the start. Command:
 
   At K = 3, none of these differences is significant.
 
-**Results.** Filled in after arms A and B have run.
+**Results.** From the lab re-run on the fixed build (§12 A4, below), the run AC18 is ticked on.
+The Defender rows are not run: §12 A2 replaced that bench with "ship as low-risk".
 
 | Measure | Arm A | Arm B | Verdict |
 |---|---|---|---|
-| Next-call success after `unknown_column` (primary) | | | |
-| Failed queries per investigation | | | |
-| Failed-query rate | | | |
-| Per class: `unknown_column`, `syntax`, `tool_argument`, `no_time_column`, … | | | |
-| `zero_rows` per investigation | | | |
-| `truncated` per investigation, and result characters per investigation | | | |
-| Next-call recovery after `unknown_column` (A4) | | | |
-| Lab verdict accuracy | | | |
-| Query calls, turns and cost per investigation | | | |
+| ~~Next-call success after `unknown_column` (primary)~~ | | | not run (§12 A2) |
+| Failed queries per investigation | 1.90 | 1.76 | reported only |
+| Failed-query rate | 16.8% | 13.1% | reported only |
+| Per class | `tool_argument` 10, `reserved_word` 14, `no_time_column` 20, `unknown_column` 12, `syntax` 7 | 0, 0, 30, 11, 14 | no class worse after Holm; both "lower in B" classes lower |
+| `zero_rows` per investigation | 1.31 | 1.55 | reported only |
+| `truncated` per investigation | 0.10 | 0.07 | reported only; result characters not computed |
+| ~~Next-call recovery after `unknown_column` (A4)~~ | | | not run (§12 A2); AC22's replay instead |
+| Lab verdict accuracy (Brier, lower is better) | 0.147 | 0.140 | not worse after Holm |
+| Query calls, turns and cost | 11.31 calls, 5.50 turns, $0.31 | 13.45, 5.55, $0.34 | reported only |
 
 **Live coverage (G8)** uses the same procedure, with alerts as units and coverage off vs on (on
 Defender only: §12 A3 dropped the Azure half, §12 A4 reinstated Defender):
@@ -964,6 +971,15 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
 
 - **Trace.** With `INVESTIGATOR_TRACE=true`, the trace records each coverage call's duration,
   outcome and cache hit or miss per fact.
+  - *Built 2026-12-17, after the build review found it missing.* With the flag on, each source
+    gets one `schema_coverage` record:
+    - D15's counters;
+    - `durationMs`, how long the investigation waited;
+    - `cache.inventory` and `cache.emptyCheck`, each `hit` or `miss` as the connector reports it;
+    - `error` on a failure.
+
+    The record is also narrated as one line. Callers of `executeRun`'s `onEvent` still receive
+    only Pi's events.
 - **Artifact.** The D15 counters let `evaluate` and the console tell `failed` from `off` without a
   trace.
 
@@ -1406,6 +1422,10 @@ it is dropped from both arms, and the drop is recorded in §6.
     profile form from `6c1ad4c4a457` to `f763a152bd38`. The flag-off key goes from `a34536` to
     `ab5747`. AC10's check, that the flag off moves neither value, is unchanged, and its pins are
     A4's values.
+  - **The label:** `INSTRUCTIONS_LABEL` should have moved with the hash and did not until the build
+    review found it. From `soc-triage-v12-query-skills` it is now `soc-triage-v13-source-when-several`.
+    The lab re-run and the Defender comparison were made before the fix, so their artifacts carry
+    the old label with the new hash. The hash tells them apart from run 1.
   - **Under D19,** the revised arm B is re-run in full on fresh draws against arm A, under §6's
     pre-registration unchanged. The failed run stays recorded in §6.
 - **A5 — 2026-12-17 — Azure coverage is built and proven on the workspace's own alert.** The

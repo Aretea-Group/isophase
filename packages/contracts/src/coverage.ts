@@ -14,8 +14,17 @@ import { z } from "zod";
 export const TableCoverageState = z.enum(["available", "empty", "inaccessible"]);
 export type TableCoverageState = z.infer<typeof TableCoverageState>;
 
+/** Whether a fact came from the connector's cache or a fresh call (PRD-13 §7). */
+export const CacheUse = z.enum(["hit", "miss"]);
+export type CacheUse = z.infer<typeof CacheUse>;
+
 export const SourceCoverage = z.object({
   tables: z.record(z.string(), TableCoverageState),
+  /**
+   * Per underlying call (D12), for the trace only; a connector reports the facts it caches. Never
+   * written to the run artifact.
+   */
+  cache: z.object({ inventory: CacheUse.optional(), emptyCheck: CacheUse.optional() }).optional(),
 });
 export type SourceCoverage = z.infer<typeof SourceCoverage>;
 

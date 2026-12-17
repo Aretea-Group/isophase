@@ -110,7 +110,7 @@ describe.skipIf(!labUp || !hasKey)(
           config: { schemaCoverage?: boolean };
         };
         expect(run.provenance.promptHash).toBe(SOURCE_HASH);
-        expect(run.provenance.instructionsLabel).toBe("soc-triage-v12-query-skills");
+        expect(run.provenance.instructionsLabel).toBe("soc-triage-v13-source-when-several");
         expect(run.config.schemaCoverage).toBe(false);
       } finally {
         await rm(outside, { recursive: true, force: true });

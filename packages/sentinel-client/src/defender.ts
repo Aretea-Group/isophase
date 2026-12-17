@@ -567,6 +567,10 @@ export class DefenderClient implements SecurityDataSource, FindingsPublisher {
    * stays `available` (D9).
    */
   async getCoverage(pruneAfter?: string): Promise<SourceCoverage> {
+    const cache = {
+      inventory: this.#inventory.has("") ? "hit" : "miss",
+      emptyCheck: this.#emptyCheck.has(pruneAfter ?? "") ? "hit" : "miss",
+    } as const;
     const schema = await this.getSchema();
     const resolved = new Set(schema.tables.map((table) => table.name));
     const thresholdMs = pruneAfter === undefined ? undefined : isoDurationMs(pruneAfter);
@@ -599,7 +603,7 @@ export class DefenderClient implements SecurityDataSource, FindingsPublisher {
       if (!resolved.has(candidate)) tables[candidate] = "inaccessible";
     }
     for (const name of resolved) tables[name] = empty.has(name) ? "empty" : "available";
-    return { tables };
+    return { tables, cache };
   }
 
   /**

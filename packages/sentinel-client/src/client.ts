@@ -118,13 +118,15 @@ export class SentinelApiClient implements SecurityDataSource {
 
   /** Mock Sentinel computes coverage inside the Kusto Emulator; this only fetches and caches it. */
   async getCoverage(pruneAfter?: string): Promise<SourceCoverage> {
-    return this.#coverage.get(pruneAfter ?? "", async () => {
+    const emptyCheck = this.#coverage.has(pruneAfter ?? "") ? "hit" : "miss";
+    const { tables } = await this.#coverage.get(pruneAfter ?? "", async () => {
       const path =
         pruneAfter === undefined
           ? "/coverage"
           : `/coverage?pruneAfter=${encodeURIComponent(pruneAfter)}`;
       return CoverageResponse.parse(await this.#request("GET", path));
     });
+    return { tables, cache: { emptyCheck } };
   }
 
   /**

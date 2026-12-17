@@ -35,7 +35,7 @@ export interface SecurityProfileSet {
  */
 
 /** Legibility only — the hash is the truth. Two runs sharing this with different hashes is a defect. */
-export const INSTRUCTIONS_LABEL = "soc-triage-v12-query-skills";
+export const INSTRUCTIONS_LABEL = "soc-triage-v13-source-when-several";
 
 function hash12(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 12);

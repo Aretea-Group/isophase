@@ -1,7 +1,7 @@
 import { mkdirSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { AgentEvent } from "@earendil-works/pi-agent-core";
+import type { HarnessEvent } from "./harness.ts";
 
 export interface TracerOptions {
   runId: string;
@@ -24,7 +24,7 @@ export interface TracerOptions {
 }
 
 export interface Tracer {
-  onEvent: (event: AgentEvent) => void;
+  onEvent: (event: HarnessEvent) => void;
   path: string;
 }
 
@@ -74,7 +74,7 @@ export function createTracer(options: TracerOptions): Tracer {
 
   const streamDeltas = options.streamDeltas ?? false;
 
-  const onEvent = (event: AgentEvent): void => {
+  const onEvent = (event: HarnessEvent): void => {
     // Everything except the streaming deltas is kept uncut — that is the point of having it.
     if (streamDeltas || event.type !== "message_update") {
       write(event as unknown as Record<string, unknown>);
@@ -106,6 +106,21 @@ export function createTracer(options: TracerOptions): Tracer {
         }
         const text = textOf(event.result);
         log(`  │  ← ${event.toolName} ${text.length} chars`);
+        break;
+      }
+      case "schema_coverage": {
+        const facts = [
+          event.agePrune === undefined ? undefined : `age prune ${event.agePrune}`,
+          event.durationMs === undefined ? undefined : `${event.durationMs} ms`,
+          event.cache?.inventory === undefined ? undefined : `inventory ${event.cache.inventory}`,
+          event.cache?.emptyCheck === undefined
+            ? undefined
+            : `empty check ${event.cache.emptyCheck}`,
+          event.error === undefined ? undefined : clip(event.error, 200),
+        ].filter((fact) => fact !== undefined);
+        log(
+          `  ├─ coverage ${event.source}: ${event.outcome}${facts.length > 0 ? ` (${facts.join(", ")})` : ""}`,
+        );
         break;
       }
       case "agent_end": {

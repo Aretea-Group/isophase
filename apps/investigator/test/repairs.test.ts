@@ -30,9 +30,15 @@ const TABLES = new Map([[DEVICE_EVENTS.name, DEVICE_EVENTS]]);
 /** Graph passes the Kusto engine's text through verbatim (`defender.test.ts`, PRD-8's probe). */
 const DEFENDER_UNKNOWN_COLUMN =
   "'project' operator: Failed to resolve scalar expression named 'ProcessCommandline'. Fix semantic errors in your query.";
-/** Azure joins its nested diagnostics with "; " (`azure.test.ts`). */
+/** Azure joins its nested diagnostics with "; " (`azure.test.ts`); a constructed message. */
 const AZURE_UNKNOWN_COLUMN =
   "The request had some invalid properties; A semantic error occurred; Failed to resolve scalar expression named 'DeviceID'";
+/**
+ * Captured from a live Azure Monitor workspace on 2026-12-17: PRD-13 AC6's trace, the model
+ * projecting `Status` from `AlertInfo`. The engine's own text, before the repair appended anything.
+ */
+const AZURE_UNKNOWN_COLUMN_LIVE =
+  "The request had some invalid properties; A semantic error occurred.; 'project' operator: Failed to resolve scalar expression named 'Status'";
 const AZURE_COUNT_CALL =
   "The request had some invalid properties; A semantic error occurred; Failed to resolve scalar expression named 'count()'";
 
@@ -116,6 +122,18 @@ describe("PRD-13 AC20 (unit) — an unresolved column gets the leading table's r
     expect(repaired).toStartWith(`${AZURE_UNKNOWN_COLUMN}\n\nColumns of DeviceProcessEvents: `);
     expect(repaired?.split(": ").at(-1)?.split(", ")).toHaveLength(DEVICE_EVENTS.columns.length);
     expect(repaired).toContain("Columns of DeviceProcessEvents: DeviceId, ");
+  });
+
+  test("the live Azure wording is recognised and repaired the same way", () => {
+    const repaired = columnRepair(
+      AZURE_UNKNOWN_COLUMN_LIVE,
+      "DeviceProcessEvents | project Status, DeviceId",
+      TABLES,
+    );
+    expect(repaired).toStartWith(
+      `${AZURE_UNKNOWN_COLUMN_LIVE}\n\nColumns of DeviceProcessEvents: `,
+    );
+    expect(repaired?.split(": ").at(-1)?.split(", ")).toHaveLength(DEVICE_EVENTS.columns.length);
   });
 
   test("a time column the table lacks is repaired too, with every column listed", () => {

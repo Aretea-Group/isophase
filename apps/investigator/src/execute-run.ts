@@ -7,7 +7,7 @@ import type { WebFetchClient } from "./clients/fetch.ts";
 import type { InvestigationResult, InvestigationRun, RunCorpusIdentity } from "./contracts/run.ts";
 import type { SchemaCoverageSettings } from "./coverage.ts";
 import { InvestigationSupervisorError } from "./errors.ts";
-import { InvestigationHarness } from "./harness.ts";
+import { InvestigationHarness, type HarnessEvent } from "./harness.ts";
 import { DEFAULT_INSTRUCTIONS } from "./instructions.ts";
 import { investigateAlerts } from "./investigate-alerts.ts";
 import type { LlamaServerAuth, LlamaServerConfig, ResolvedModel } from "./model.ts";
@@ -421,9 +421,10 @@ export async function executeRun(
             });
             const forward = options.onEvent;
             if (forward === undefined) return tracer.onEvent;
-            return (event: AgentEvent): void => {
+            return (event: HarnessEvent): void => {
               tracer.onEvent(event);
-              forward(alert, event);
+              // The harness's own events are the trace's; callers observe Pi's, as before.
+              if (event.type !== "schema_coverage") forward(alert, event);
             };
           },
         }
@@ -433,7 +434,9 @@ export async function executeRun(
             createEventSink: (alert: SecurityAlert) => {
               const forward = options.onEvent;
               if (forward === undefined) return undefined;
-              return (event: AgentEvent): void => forward(alert, event);
+              return (event: HarnessEvent): void => {
+                if (event.type !== "schema_coverage") forward(alert, event);
+              };
             },
           }),
   });

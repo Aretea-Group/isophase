@@ -124,9 +124,9 @@ describe("PRD-13 AC13 — Defender coverage", () => {
     });
     const kinds = () => hunts.map((hunt) => (hunt.query.includes("getschema") ? "inv" : "empty"));
 
-    await client.getCoverage();
+    expect((await client.getCoverage()).cache).toEqual({ inventory: "miss", emptyCheck: "miss" });
     await client.getSchema();
-    await client.getCoverage();
+    expect((await client.getCoverage()).cache).toEqual({ inventory: "hit", emptyCheck: "hit" });
     expect(kinds()).toEqual(["inv", "empty"]);
 
     setSystemTime(new Date(START.getTime() + EMPTY_CHECK_TTL_MS + 1));
@@ -256,7 +256,7 @@ describe("PRD-13 AC13 — Mock Sentinel coverage and schema", () => {
     const client = new SentinelApiClient({ baseUrl: server.url.origin });
 
     await Promise.all([client.getSchema(), client.getSchema(), client.getCoverage()]);
-    await client.getCoverage();
+    expect((await client.getCoverage()).cache).toEqual({ emptyCheck: "hit" });
     await client.getCoverage("P30D");
     expect(paths.toSorted()).toEqual(["/coverage", "/coverage?pruneAfter=P30D", "/schema"]);
 
@@ -272,8 +272,11 @@ describe("PRD-13 AC13 — Mock Sentinel coverage and schema", () => {
 function azureMonitor(answer: {
   tables: { name: string; timespanColumn?: string }[];
   usage: () => string[] | "fail";
-  /** A leg's count, `undefined` to drop it as `isfuzzy` would, or "fail" to fail its whole batch. */
-  count: (table: string) => number | undefined | "fail";
+  /**
+   * A leg's count, `undefined` to drop it as `isfuzzy` would, "fail" to fail its whole batch, or
+   * "partial" to answer 200 with the other legs' rows and an error beside them.
+   */
+  count: (table: string) => number | undefined | "fail" | "partial";
 }): { client: AzureSentinelClient; queries: string[]; metadataCalls: () => number } {
   const queries: string[] = [];
   let metadataCalls = 0;
@@ -309,7 +312,9 @@ function azureMonitor(answer: {
       const legs = [...query.matchAll(/extend Table = "(\w+)"/g)].map((match) => match[1] ?? "");
       const counts = legs.map((table) => [table, answer.count(table)] as const);
       if (counts.some(([, count]) => count === "fail")) return failure;
+      const partial = counts.some(([, count]) => count === "partial");
       return Response.json({
+        ...(partial ? { error: { code: "PartialError", message: "Some legs failed" } } : {}),
         tables: [
           {
             name: "PrimaryResult",
@@ -317,7 +322,9 @@ function azureMonitor(answer: {
               { name: "Table", type: "string" },
               { name: "Count", type: "long" },
             ],
-            rows: counts.flatMap(([table, count]) => (count === undefined ? [] : [[table, count]])),
+            rows: counts.flatMap(([table, count]) =>
+              typeof count === "number" ? [[table, count]] : [],
+            ),
           },
         ],
       });
@@ -431,6 +438,23 @@ describe("PRD-13 AC13 — Azure coverage", () => {
     expect(coverage.tables["Bad-Name"]).toBe("available");
   });
 
+  test("a 200 carrying an error is a failed batch: even its legs that reported 0 stay available", async () => {
+    setSystemTime(START);
+    const names = Array.from({ length: 250 }, (_, index) => `T${index}`);
+    const { client } = azureMonitor({
+      tables: names.map((name) => ({ name })),
+      usage: () => [],
+      // The first batch (T0–T199) answers 200 with a partial error; the second is clean.
+      count: (table) => (table === "T5" ? "partial" : 0),
+    });
+
+    const coverage = await client.getCoverage();
+
+    expect(coverage.tables["T0"]).toBe("available");
+    expect(coverage.tables["T199"]).toBe("available");
+    expect(coverage.tables["T200"]).toBe("empty");
+  });
+
   test("when every batch fails, coverage fails, is not cached, and is not re-issued for five minutes", async () => {
     setSystemTime(START);
     let fail = true;
@@ -470,13 +494,21 @@ describe("PRD-13 AC13 — Azure coverage", () => {
     });
     const usageCalls = () => queries.filter((query) => query.startsWith("Usage")).length;
 
-    await Promise.all([client.getCoverage(), client.getCoverage(), client.getSchema()]);
-    await client.getCoverage();
-    await client.getCoverage("P30D");
+    const [cold] = await Promise.all([
+      client.getCoverage(),
+      client.getCoverage(),
+      client.getSchema(),
+    ]);
+    expect(cold.cache).toEqual({ inventory: "miss", emptyCheck: "miss" });
+    expect((await client.getCoverage()).cache).toEqual({ inventory: "hit", emptyCheck: "hit" });
+    expect((await client.getCoverage("P30D")).cache).toEqual({
+      inventory: "hit",
+      emptyCheck: "miss",
+    });
     expect([metadataCalls(), usageCalls()]).toEqual([1, 2]);
 
     setSystemTime(new Date(START.getTime() + EMPTY_CHECK_TTL_MS + 1));
-    await client.getCoverage();
+    expect((await client.getCoverage()).cache).toEqual({ inventory: "hit", emptyCheck: "miss" });
     expect([metadataCalls(), usageCalls()]).toEqual([1, 3]);
 
     setSystemTime(new Date(START.getTime() + INVENTORY_TTL_MS + 1));

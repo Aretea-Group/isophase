@@ -101,7 +101,9 @@ shorter than a table's retention, while the agent's queries can read all of rete
 
 A failed query's error keeps the engine's message verbatim. It gains the leading table's real
 columns, closest to the unresolved name first. A mistyped table name in `get_security_schema` gets
-the five closest names back. The `source` argument becomes an enum of the active source ids.
+the five closest names back. With more than one active source, the `source` argument becomes an
+enum of their ids; with one, it is not offered at all (PRD-13 §12 A4: the model wrote queries and
+table names into it, and the engine's error did not name the allowed values).
 
 *Why:* the maintainer's pilot of 64 traces is the evidence. After the current guidance, 13 of 20
 failed queries were made-up Defender columns, 12 of them with the correct schema already in
@@ -115,9 +117,12 @@ source itself holds.
 
 ## Consequences
 
-- **The prompt hash moves once.** Skills and coverage ship in one release. Every coverage template
-  and constant is hashed, and the two operator settings are recorded in `config`, so `evaluate`
+- **The prompt hash moved twice.** Skills and coverage ship in one release, and PRD-13 §12 A4 moved
+  the hash a second time when `source` left single-source schemas. Every coverage template and
+  constant is hashed, and the two operator settings are recorded in `config`, so `evaluate`
   separates every new condition.
+- **Azure has no `inaccessible` state.** Its `/metadata` carries no permissions deny list
+  (PRD-13 §4.4 F4), so a table the identity may not read is simply not listed.
 - **The lab cannot score coverage.** Every lab table holds data, so coverage has to prove its value
   on live tenants. A set age threshold must not be used for scored runs, because lab eras span 2019
   to 2026.

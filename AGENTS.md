@@ -224,7 +224,7 @@ schema or query use as named `skill:` sections, never chosen by the model (ADR 0
 Errors propagate with the engine's message unedited. **Amended by ADR 016 §6:** facts the source
 itself reported may be *appended* after it — the leading table's real columns when the engine could
 not resolve a column, the five closest names for an unknown table in `get_security_schema` — and
-`source` is an enum of the active ids. The diagnostic is never rewritten and the query is never
+`source`, offered only when more than one source is active, is an enum of their ids. The diagnostic is never rewritten and the query is never
 repaired in the tool; the model repairs its own query.
 
 Web content is untrusted: it returns inside an escaped provenance envelope and the system prompt

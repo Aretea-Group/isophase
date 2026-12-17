@@ -18,7 +18,9 @@ capability and new artifacts stop writing `sentinelBaseUrl`); `AGENTS.md` §2, �
 **Extends:** ADR 008 §3 (the derived condition includes the configured source block)
 
 **Amended by:** [ADR 013](./013-findings-write-path.md) §1 (`SecurityDataSource` is no longer the
-only source-neutral capability; `FindingsPublisher` sits beside it)
+only source-neutral capability; `FindingsPublisher` sits beside it);
+[ADR 016](./016-query-skills-and-schema-coverage.md) §1 (one optional operation, `getCoverage`,
+joins the capability; a source without it reports `unsupported`)
 
 ## Context
 

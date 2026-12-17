@@ -39,8 +39,29 @@ export interface SourceCoverageRecord {
   retentionNotice?: boolean;
 }
 
+/** What the trace records about one source's coverage call (§7), beyond the artifact's record. */
+export interface CoverageCallTrace {
+  /** How long the investigation waited, when a call was made. */
+  durationMs?: number;
+  /** Per underlying call, as the connector reports it. */
+  cache?: SourceCoverage["cache"];
+  /** Why coverage failed. */
+  error?: string;
+}
+
+/**
+ * One source's coverage, as the trace records it (PRD-13 §7): the artifact's counters plus the
+ * call's duration, its cache use per fact, and why it failed. Emitted only with the flag on.
+ */
+export type SchemaCoverageEvent = {
+  type: "schema_coverage";
+  source: string;
+} & SourceCoverageRecord &
+  CoverageCallTrace;
+
 export interface SourceCoverageView {
   record: SourceCoverageRecord;
+  trace: CoverageCallTrace;
   /** The names turn 0 lists for this source. */
   tableNames: string[];
   /** The `<table_coverage>` block, when it has lines. */
@@ -95,6 +116,7 @@ export async function coverageForSource(input: {
   if (settings?.enabled !== true) {
     return {
       record: { outcome: "off", available: tableNames.length, empty: 0, inaccessible: 0 },
+      trace: {},
       tableNames,
     };
   }
@@ -118,7 +140,10 @@ export async function coverageForSource(input: {
         : "skipped";
   const pruneAfter = agePrune === "applied" ? settings.pruneAfter : undefined;
 
-  const fallback = (outcome: "failed" | "unsupported"): SourceCoverageView => {
+  const fallback = (
+    outcome: "failed" | "unsupported",
+    trace: CoverageCallTrace = {},
+  ): SourceCoverageView => {
     const lines = coverageLines({
       inaccessible: [],
       empty: 0,
@@ -128,12 +153,14 @@ export async function coverageForSource(input: {
     return {
       record: {
         outcome,
-        ...(agePrune === undefined ? {} : { agePrune }),
+        // No prune happened, whatever the guard decided: the threshold was not used.
+        ...(agePrune === undefined ? {} : { agePrune: "skipped" as const }),
         available: tableNames.length,
         empty: 0,
         inaccessible: 0,
         ...(retentionNotice ? { retentionNotice: true } : {}),
       },
+      trace,
       tableNames,
       ...(block === undefined ? {} : { coverageBlock: block }),
     };
@@ -142,19 +169,19 @@ export async function coverageForSource(input: {
   if (client.getCoverage === undefined) return fallback("unsupported");
 
   let coverage: SourceCoverage;
+  const started = performance.now();
+  const elapsed = () => Math.round(performance.now() - started);
   try {
     coverage = await withinBudget(
       client.getCoverage(pruneAfter),
       input.budgetMs ?? COVERAGE_BUDGET_MS,
     );
   } catch (error) {
-    input.log?.(
-      `[investigator] coverage for ${sourceId} failed — listing every table: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-    return fallback("failed");
+    const message = error instanceof Error ? error.message : String(error);
+    input.log?.(`[investigator] coverage for ${sourceId} failed — listing every table: ${message}`);
+    return fallback("failed", { durationMs: elapsed(), error: message });
   }
+  const durationMs = elapsed();
 
   const states = new Map(Object.entries(coverage.tables));
   const listed = tableNames.filter((name) => {
@@ -183,6 +210,7 @@ export async function coverageForSource(input: {
       inaccessible: inaccessible.length,
       ...(retentionNotice ? { retentionNotice: true } : {}),
     },
+    trace: { durationMs, ...(coverage.cache === undefined ? {} : { cache: coverage.cache }) },
     tableNames: listed,
     ...(block === undefined ? {} : { coverageBlock: block }),
     states,
