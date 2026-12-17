@@ -919,6 +919,21 @@ proves AC19 for Defender and reports AC24.
     allow.
 - **AC24.** Over the 13 aged alerts, zero-row calls fall from 6.69 to 4.90 per investigation,
   one-sided p 0.010. Reported, not gated.
+  - **The drop is the hidden tables, not D21's notice** (corrected 2026-12-17 after the build
+    review; it was first reported as the notice working). Split by the snapshot's table states:
+
+    | Zero-row calls per investigation, 13 aged alerts | OFF | ON |
+    |---|---|---|
+    | On `empty` or `inaccessible` tables | 2.85 | 0.00 |
+    | On tables that hold data | 3.69 | 4.90 (one-sided p 0.037, higher) |
+    | No leading table resolved | 0.15 | 0.00 |
+
+  - The notice was meant to cut zero-row calls into expired data on tables that hold it, and those
+    rose. The design cannot isolate the notice: no arm had coverage on with the notice off.
+  - Per §12 A6, this needs no further measurement. Aged alerts were a testing convenience, and the
+    notice is the guard for the real world, where an alert past retention is the exception.
+  - **Caveat on every p in this result:** the 14 alerts are 4 distinct situations repeated, so
+    the alert-level p values overstate the evidence. The directions hold at the situation level.
 - **Side effect, not gated.** Failed calls rise because `unknown_column` rises from 16 to 51.
   - Every one of the 51 is on a table that holds data. The biggest are `AlertInfo.IncidentId` (9)
     and `IdentityInfo.UserType` (6).
@@ -1207,11 +1222,14 @@ found on the maintainer's machine (`runs/traces/` and `.data/`; 4 are missing):
 
 ## 10. Open questions
 
-- **Q1** — Should the lab gain empty distractor tables, so A1 becomes scorable? It
+- **Q1** — ~~Should the lab gain empty distractor tables, so A1 becomes scorable? It
   changes the corpus identity and every condition key: its own decision, after Phase 4's live
-  numbers.
-- **Q2** — When does the flag become the default? Not before AC6 and AC7 and the §6 live numbers.
-  Defender runs are unscored, so the case there rests on traces, not scores.
+  numbers.~~ Decided by the user on 2026-12-17: no (§12 A6). Empty tables behave as Defender's
+  do, and a larger dataset is separate work.
+- **Q2** — ~~When does the flag become the default? Not before AC6 and AC7 and the §6 live numbers.
+  Defender runs are unscored, so the case there rests on traces, not scores.~~ Decided by the user
+  on 2026-12-17: coverage is a developer aid, not a production default (§12 A6). The flag stays
+  off by default.
 - **Q3** — Spend. Arm sizes come from §6's K, so the run count is known only after Phase 0a. The
   arms run in the test environment (§4.4, F7).
 - **Q4** — Is a third arm with no guidance at all worth its runs? It would show what today's overlay
@@ -1443,3 +1461,26 @@ it is dropped from both arms, and the drop is recorded in §6.
     does not exist, so Azure reports nothing `inaccessible`, and §4.3's Azure "Inaccessible" cell
     is void.
   - **Batching, from Phase 0b's timings:** 200 legs to a query, four queries at once.
+- **A6 — 2026-12-17 — coverage is a developer aid; its accuracy and the notice need no further
+  test.** The build review asked three things. Should coverage-on verdict accuracy be measured
+  before the flag becomes the default? Should the lab gain empty tables to measure it (Q1)? And
+  does D21's notice help, given AC24's drop came from the hidden tables? The user answered:
+  - On the default: "I'm not sure what you mean here. The idea in the end of the day is that the
+    coverage is to test if you want to locally develop against the stuff and not so much for
+    running this in production. This is more if you're a developer and not a SOC analyst."
+  - On the lab's empty tables: "The empty tables, we assume that this is working the same way as
+    the defender, I don't see a point of mocking this. Plus another agent currently is working on
+    building a bigger data set, so this would be out of scope here."
+  - On the notice: "This is basically the check between having the coverage test, where it's okay
+    to use older data and the real world where this makes sense."
+
+  **What it changes:**
+  - **Coverage's audience is the developer** working against a real tenant, not the SOC analyst in
+    production. The flag stays off by default, and Q2 is answered.
+  - **The Purpose's "no loss of verdict accuracy" is not measured with coverage on,** and that is
+    accepted. The lab cannot show coverage, and live alerts have no answer key. AC18's harm check
+    holds with coverage off.
+  - **Q1 is answered no.** Empty tables are assumed to behave as Defender's did, where coverage
+    removed every wasted query (AC19).
+  - **AC24 stands, its interpretation corrected in §6.** D21's notice stays as the real-world guard
+    for an alert past retention. Its effect is not measured.
