@@ -2,7 +2,8 @@
 
 **Status:** Accepted
 
-**Date:** 2026-12-15
+**Date:** 2026-12-15; §7–§9 added 2026-12-17 when PRD-13 was compressed to a stub. They record
+PRD-13 D10, D12–D15, D18 and D21, which until then lived only in the PRD.
 
 **Implements:** PRD-13 — Query skills and schema coverage
 
@@ -114,6 +115,69 @@ columns" rule make column errors more frequent. Prompt text does not fix this; t
 rejected on that evidence. A second alternative is rewriting or "fixing" the query in the tool. It
 is rejected under `AGENTS.md` §10: the model repairs its own query; the tool only reports facts the
 source itself holds.
+
+### 7. Coverage is cached per underlying call and never blocks an investigation
+
+- **One lifetime per call, in the connector instance.** The inventory (Azure `/metadata`, the
+  Defender `getschema` union) lives 6 hours and yields tables, columns and `inaccessible`. The
+  empty check (Azure `Usage` plus confirmation, the Defender `take 1` union, Mock Sentinel's
+  `/coverage`) lives 1 hour and yields `empty`. A fact is always derived from the same cached
+  response as the facts it pairs with, and an investigation inside both lifetimes makes no coverage
+  call. This also retired the Azure metadata cache that never expired.
+- **Concurrent requests share one in-flight call; failures are never cached.** A failed call is not
+  re-issued for 5 minutes, so a 429 is never answered with a full re-confirmation.
+- **A 20-second budget per source bounds the wait, not the work.** When it elapses, the
+  investigation proceeds with the source's full table list and records `failed`, while the shared
+  call runs on and fills the cache for the next investigation.
+- **Azure confirmation is batched:** 200 legs to a query, four queries at once. A failed batch leaves
+  only its own tables `available` (§5).
+
+*Why:* coverage is an aid. A watch loop must never wait on it or pay for it twice an hour, and a
+throttled tenant must not be hit harder because coverage failed.
+
+*Alternative:* fetch coverage once per process. It is cheaper, but a long-running watch loop would
+show a stale picture for days.
+
+### 8. Operator settings in `config`, counters on the result, never table names
+
+- **Two settings.** `INVESTIGATOR_SCHEMA_COVERAGE` (default off) and
+  `INVESTIGATOR_SCHEMA_PRUNE_AFTER` (an ISO 8601 duration, default unset) are recorded as
+  `config.schemaCoverage` and `config.schemaPruneAfter`. ADR 008 hashes `config` whole, so both are
+  condition axes, and `evaluate` shows them as `off`, `on` or `on/<duration>`.
+- **Coverage stays off by default.** Its audience is a developer working against a real tenant, not
+  the SOC analyst in production (PRD-13 §12 A6).
+- **A set threshold is guarded.** A table with no usable time column is never pruned by age. The age
+  prune is skipped for an investigation whose alert is older than the threshold, since the
+  threshold is measured from now, not from the alert. Every skip is recorded.
+- **Per-alert counters, not on `config`.** Each result carries `schemaCoverage` per source:
+  `outcome` (`applied`, `failed`, `off`, `unsupported`), `agePrune`, and the `available`, `empty`
+  and `inaccessible` counts. Putting per-alert values in `config` would split every cell of the
+  condition key. A flag-on draw whose coverage `failed` saw flag-off context, so `evaluate` counts
+  such draws and leaves them out of the cell's scores.
+- **Query outcomes are classified and counted.** Each result carries `queryOutcomes`, per-class
+  counts in classes taken from the maintainer's pilot (`apps/investigator/src/query-outcomes.ts`).
+  The classifier reads the engine's message before §6's appended text, and
+  `scripts/query-outcomes.ts` applies it to traces, older ones included. The agent never sees the
+  classification.
+
+*Why:* ADR 008's comparability. Anything that changes what the agent sees must move the condition
+key, and anything that varies per alert must stay out of it.
+
+### 9. A retention notice, never a prune
+
+With coverage on, a source whose retention is known gets one line in its `<table_coverage>` block
+when the alert is older than that retention: "This alert is older than this source's <N>-day
+retention; its telemetry may already have expired." Defender's 30 days is the only known retention.
+Azure's `/metadata` carries none, so Azure gets no notice. The notice needs no coverage call, never
+blocks the investigation, never removes a table, and is counted on the result. Its template is
+hashed.
+
+*Why:* in the pilot, 40 of 73 zero-row results came from alerts past retention, read as clean
+evidence. An analyst can still have a reason to look at an old alert, so the agent is told, not
+stopped.
+
+*Not measured:* the Defender comparison could not separate the notice from the hidden tables
+(PRD-13 §12 A6). It stays as the real-world guard, where an alert past retention is the exception.
 
 ## Consequences
 
