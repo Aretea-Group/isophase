@@ -248,7 +248,11 @@ function printCondition(condition: ConditionReport, label: string, total: number
   console.info(
     `skill ${signed(condition.skill)} (ref over ${condition.covered} covered) · ` +
       `covered ${condition.covered}/${total} · draws ${condition.draws} · ` +
-      `failed ${condition.failedDraws} · band-dir ${condition.bandDirection}/${condition.covered} · ` +
+      `failed ${condition.failedDraws} · ` +
+      (condition.coverageFailedDraws === 0
+        ? ""
+        : `coverage-failed ${condition.coverageFailedDraws} (not scored) · `) +
+      `band-dir ${condition.bandDirection}/${condition.covered} · ` +
       `band⁰-dir ${condition.legacyBandDirection}/${condition.covered} · ` +
       `mean ${(condition.meanDurationMs / 1000).toFixed(1)}s` +
       (condition.totalCostUsd === undefined ? "" : ` · $${condition.totalCostUsd.toFixed(2)}`) +

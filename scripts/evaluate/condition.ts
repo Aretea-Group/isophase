@@ -44,6 +44,8 @@ export interface ConditionFields {
   modelReasoningProfile: string;
   /** `baseline`, or `ctx=<hash6>` of the raw premise. Never the premise text itself. */
   analystContext: string;
+  /** `off`, `on` or `on/<duration>` (PRD-13 D15); `?` before PRD-13 recorded it. */
+  schemaCoverage: string;
   /** `researchDone`, `nextAction` or `?`, inferred from field presence when unrecorded. */
   submission: string;
   promptHash: string;
@@ -181,6 +183,14 @@ export function conditionOf(run: InvestigationRun): Condition {
       config?.analystContext === undefined || config.analystContext === ""
         ? "baseline"
         : `ctx=${hash6(config.analystContext)}`,
+    schemaCoverage:
+      config?.schemaCoverage === undefined
+        ? UNKNOWN
+        : !config.schemaCoverage
+          ? "off"
+          : config.schemaPruneAfter === undefined
+            ? "on"
+            : `on/${config.schemaPruneAfter}`,
     submission: submissionShape(run),
     promptHash: provenance?.promptHash ?? UNKNOWN,
     submissionHash: provenance?.submissionHash ?? UNKNOWN,
@@ -221,6 +231,7 @@ const LABEL_AXES: { key: keyof ConditionFields; render: (value: string) => strin
   { key: "modelReasoningProfile", render: (value) => `reason=${value}` },
   { key: "submission", render: (value) => `sub=${value}` },
   { key: "webSearch", render: (value) => `web=${value}` },
+  { key: "schemaCoverage", render: (value) => `coverage=${value}` },
   { key: "resultMaxChars", render: (value) => `rows=${value}` },
   { key: "maxTurns", render: (value) => `turns=${value}` },
   { key: "timeoutMs", render: (value) => `timeout=${value}` },

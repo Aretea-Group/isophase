@@ -216,8 +216,16 @@ against the tool schema first, so an invalid submission returns to the model as 
 error (ADR 005 §1).
 
 `query_security_data` returns the raw tabular result. Do not summarise, extract or normalise it —
-anything this layer emphasises is a playbook smuggled in through formatting. Its description and
-lazy syntax guidance come from the selected query profile, not from this layer.
+anything this layer emphasises is a playbook smuggled in through formatting. Its description comes
+from the selected query profile, and its syntax guidance from the profile's query skills —
+`apps/investigator/skills/<name>/SKILL.md`, bundled, force-loaded by the harness on a source's first
+schema or query use as named `skill:` sections, never chosen by the model (ADR 016 §1–§3).
+
+Errors propagate with the engine's message unedited. **Amended by ADR 016 §6:** facts the source
+itself reported may be *appended* after it — the leading table's real columns when the engine could
+not resolve a column, the five closest names for an unknown table in `get_security_schema` — and
+`source`, offered only when more than one source is active, is an enum of their ids. The diagnostic is never rewritten and the query is never
+repaired in the tool; the model repairs its own query.
 
 Web content is untrusted: it returns inside an escaped provenance envelope and the system prompt
 standing-orders it as data rather than instructions (ADR 005 §3). `web_fetch` opens only URLs this
@@ -231,6 +239,13 @@ Each investigation starts with system instructions, the source-neutral alert inc
 source-native evidence, the available table names, and the tools. The full schema is fetched once
 and held by the harness; only table names enter model context, because 22 tables and 1,168 columns
 would spend the window before the agent knows what matters (ADR 005 §4).
+
+**Amended by ADR 016 §4–§5:** behind `INVESTIGATOR_SCHEMA_COVERAGE` (off by default), a source
+whose connector implements the optional `getCoverage` lists only the tables that hold data, names
+the ones this tenant cannot query and counts the empty ones in a `<table_coverage>` block. "Empty"
+means no rows at all unless the operator sets `INVESTIGATOR_SCHEMA_PRUNE_AFTER`. The connector
+writes its own fixed queries; the harness never assembles KQL, and anything coverage could not
+prove stays listed. With the flag off, turn 0 is byte-identical to before.
 
 ## 14. Implementation Order
 

@@ -5,7 +5,11 @@ import type { WebSearchClient } from "../clients/brave.ts";
 import type { WebFetchClient } from "../clients/fetch.ts";
 import type { InvestigationSummary } from "../contracts/summary.ts";
 import type { SecuritySourceProfile } from "../source-profile.ts";
-import { createGetSecuritySchemaTool, GET_SECURITY_SCHEMA } from "./get-security-schema.ts";
+import {
+  createGetSecuritySchemaTool,
+  GET_SECURITY_SCHEMA,
+  getSecuritySchemaParameters,
+} from "./get-security-schema.ts";
 import {
   createQuerySecurityDataTool,
   QUERY_SECURITY_DATA,
@@ -137,16 +141,17 @@ export function toolDescriptors(
     profileInput instanceof Map ? profileInput : new Map([["primary", profileInput]]);
   const primaryId = requestedPrimaryId ?? "primary";
   const descriptions = securityToolDescriptions(profiles, primaryId);
+  const sourceIds = [...profiles.keys()];
   return [
     {
       name: GET_SECURITY_SCHEMA.name,
       description: descriptions.schema,
-      parameters: GET_SECURITY_SCHEMA.parameters,
+      parameters: getSecuritySchemaParameters(sourceIds),
     },
     {
       name: QUERY_SECURITY_DATA.name,
       description: descriptions.query,
-      parameters: querySecurityDataParameters(descriptions.queryParameter),
+      parameters: querySecurityDataParameters(descriptions.queryParameter, sourceIds),
     },
     ...[WEB_SEARCH, WEB_FETCH, SUBMIT_INVESTIGATION].map((tool) => ({
       name: tool.name,

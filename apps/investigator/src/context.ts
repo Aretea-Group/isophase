@@ -20,6 +20,8 @@ export function buildInitialContext(
     id: string;
     profile: SecuritySourceProfile;
     tableNames: readonly string[];
+    /** PRD-13 D11: the `<table_coverage>` block after this source's tables, when it has one. */
+    coverageBlock?: string;
   }[],
   analystContext?: string,
 ): string {
@@ -39,6 +41,7 @@ export function buildInitialContext(
       `<available_tables source="${source.id}">`,
       source.tableNames.join("\n"),
       "</available_tables>",
+      ...(source.coverageBlock === undefined ? [] : [source.coverageBlock]),
       "",
     );
   }
@@ -93,6 +96,9 @@ export function sanitiseAnalystContext(text: string | undefined): string | undef
     .replaceAll(/<\/?analyst_context>/gi, "")
     .replaceAll(/<\/?alert>/gi, "")
     .replaceAll(/<\/?available_tables>/gi, "")
+    // PRD-13 D11: the coverage block is harness speech too, so a premise must not be able to forge
+    // one. Stripped from Phase 1 on, before coverage renders it.
+    .replaceAll(/<\/?table_coverage[^>]*>/gi, "")
     .trim();
   if (stripped === "") return undefined;
   return stripped.length <= ANALYST_CONTEXT_MAX_CHARS

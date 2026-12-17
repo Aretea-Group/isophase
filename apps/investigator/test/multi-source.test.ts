@@ -5,7 +5,11 @@ import type { SecurityAlert } from "@soc/contracts";
 import { buildInitialContext } from "../src/context.ts";
 import { executeRun } from "../src/execute-run.ts";
 import { computePromptHash } from "../src/provenance.ts";
-import { createSentinelSourceBundle, type SecuritySourceSet } from "../src/source-profile.ts";
+import {
+  createSentinelSourceBundle,
+  type SecuritySourceBundle,
+  type SecuritySourceSet,
+} from "../src/source-profile.ts";
 import { createInvestigationTools } from "../src/tools/index.ts";
 import { FixtureSecuritySource, TEST_SOURCE_PROFILE, testSourceBundle } from "./fixtures/source.ts";
 
@@ -82,7 +86,7 @@ function twoSourceSet(primaryId: "alpha" | "beta"): {
   const beta = new SecondFixtureSource();
   const alphaBundle = testSourceBundle(alpha);
   const betaBundle = Object.freeze({ client: beta, profile: SECOND_PROFILE });
-  const sources = new Map([
+  const sources = new Map<string, SecuritySourceBundle>([
     ["alpha", alphaBundle],
     ["beta", betaBundle],
   ]);
@@ -331,6 +335,15 @@ describe("AC12 — provenance and the condition key", () => {
    * It moved again, from `5c385038af3e`, when PRD-12 (ADR 015) added the untrusted-alert standing
    * order and restricted `web_fetch` to search results. Runs on either side land in different
    * conditions, which is intended.
+   *
+   * PRD-13 Phase 1 moved it from `1c005cb9a081`: query skills as named sections, D20's tool
+   * repairs, the `source` enum and the coverage wording, in the single move D16 allows. Since the
+   * enum, the active source ids are part of the tool schema, so the hash a real run records is the
+   * one keyed by its real ids — pinned below beside the profile-only form.
+   *
+   * §12 A4 moved it once more, from `6c1ad4c4a457` and `5dfa16de57e6`: with one active source the
+   * tools no longer offer `source`, after the lab harm check found the argument drew 32 rejected
+   * calls against `main`'s 8.
    */
   test("the single-source Sentinel prompt hash is pinned", () => {
     const sentinel = createSentinelSourceBundle({
@@ -338,6 +351,9 @@ describe("AC12 — provenance and the condition key", () => {
       baseUrl: "http://localhost:8787",
     }).profile;
 
-    expect(computePromptHash(sentinel)).toBe("1c005cb9a081");
+    expect(computePromptHash(sentinel)).toBe("f763a152bd38");
+    expect(
+      computePromptHash({ primaryId: "sentinel", sources: new Map([["sentinel", sentinel]]) }),
+    ).toBe("9b3097c77036");
   });
 });

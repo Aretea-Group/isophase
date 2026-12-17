@@ -14,6 +14,7 @@ export {
   ALERT_LIST_CAP,
   alertWindowMs,
   DEFAULT_DEFENDER_QUERY_MAX_ROWS,
+  DEFENDER_RETENTION_DAYS,
   DefenderClient,
   defenderGraphUrl,
   type DefenderClientOptions,
@@ -26,7 +27,14 @@ export {
   type PublishOutcome,
   type PublishTarget,
 } from "./publisher.ts";
-export { applyRowCap, cappedResponse, isControlCommand, withRowCap } from "./query-text.ts";
+export {
+  applyRowCap,
+  cappedResponse,
+  isControlCommand,
+  KUSTO_IDENTIFIER,
+  leadingTable,
+  withRowCap,
+} from "./query-text.ts";
 export {
   assertAzureArtifactDirectories,
   assertLiveTenantArtifactDirectories,

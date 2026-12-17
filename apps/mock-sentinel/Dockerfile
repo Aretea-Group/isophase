@@ -12,6 +12,7 @@ WORKDIR /app
 # build. Adding a workspace to the monorepo means adding a COPY line below.
 # `--filter` then narrows what is actually installed to this app's subtree.
 COPY package.json bun.lock ./
+COPY apps/cli/package.json ./apps/cli/
 COPY apps/console/package.json ./apps/console/
 COPY apps/investigator/package.json ./apps/investigator/
 COPY apps/mock-sentinel/package.json ./apps/mock-sentinel/

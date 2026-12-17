@@ -4,13 +4,16 @@ import rootPackageJson from "../../../package.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 import { buildInitialContext } from "./context.ts";
 import { InvestigationSummarySchema } from "./contracts/summary.ts";
+import { COVERAGE_PROMPT } from "./coverage-text.ts";
 import {
   DEFAULT_INSTRUCTIONS,
   SUBMISSION_DEADLINE_REMINDER,
   SUBMISSION_FOLLOW_UP,
 } from "./instructions.ts";
+import { skillSectionName } from "./skills.ts";
 import type { SecuritySourceProfile } from "./source-profile.ts";
 import { toolDescriptors } from "./tools/index.ts";
+import { REPAIR_PROMPT } from "./tools/repairs.ts";
 
 export interface SecurityProfileSet {
   readonly sources: ReadonlyMap<string, SecuritySourceProfile>;
@@ -32,7 +35,7 @@ export interface SecurityProfileSet {
  */
 
 /** Legibility only — the hash is the truth. Two runs sharing this with different hashes is a defect. */
-export const INSTRUCTIONS_LABEL = "soc-triage-v11-source-profile";
+export const INSTRUCTIONS_LABEL = "soc-triage-v13-source-when-several";
 
 function hash12(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -103,11 +106,20 @@ export function computePromptHash(value: SecurityProfileSet | SecuritySourceProf
   return hash12(
     JSON.stringify({
       instructions: DEFAULT_INSTRUCTIONS,
-      queryGuidance: [...profiles.sources].map(([id, profile]) => ({
+      // The rendered section text, wrapper included, per source — what the harness sends, byte
+      // for byte (PRD-13 D6). A one-byte edit to a SKILL.md, a different `{{maxRows}}` or a changed
+      // trigger tool each move the key (AC3).
+      skills: [...profiles.sources].map(([id, profile]) => ({
         source: id,
-        triggerTools: profile.guidanceActivationTools,
-        instructions: profile.queryGuidance,
+        triggerTools: profile.skillActivationTools,
+        sections: profile.skills.map((skill) => ({
+          name: skillSectionName(skill.name),
+          text: skill.section,
+        })),
       })),
+      // Hashed unconditionally, flag on or off, so Phase 2 moves nothing (D6, D16).
+      coverage: COVERAGE_PROMPT,
+      repairs: REPAIR_PROMPT,
       submissionDeadlineReminder: SUBMISSION_DEADLINE_REMINDER,
       submissionFollowUp: SUBMISSION_FOLLOW_UP,
       tools,

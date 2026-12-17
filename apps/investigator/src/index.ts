@@ -143,6 +143,12 @@ export function configFromEnv(
     maxTurns: env.INVESTIGATOR_MAX_TURNS,
     timeoutMs: env.INVESTIGATOR_TIMEOUT_MS,
     resultMaxChars: env.INVESTIGATOR_RESULT_MAX_CHARS,
+    schemaCoverage: {
+      enabled: env.INVESTIGATOR_SCHEMA_COVERAGE,
+      ...(env.INVESTIGATOR_SCHEMA_PRUNE_AFTER === undefined
+        ? {}
+        : { pruneAfter: env.INVESTIGATOR_SCHEMA_PRUNE_AFTER }),
+    },
     // Read from the resolved source rather than from `env` directly, so a run that did not select a
     // windowed source records no window instead of the environment's unused default.
     ...(alertWindowOf(sourceConfig.primary) === undefined
