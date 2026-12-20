@@ -1,6 +1,6 @@
 # PRD-15 — T1-ready investigation output
 
-**Status:** Draft
+**Status:** Draft — design reviewed 2026-12-20 (two rounds; r2 findings applied, the blocking D11 budget fixed with per-part caps), awaiting build approval
 **Depth:** Deep. It changes the submit contract that the run record, the console, `evaluate` and
 the published comment all read. It amends two accepted ADRs (005 §1, 008 §1 and §6) and one
 AGENTS.md rule (§10). It also changes text published to a live Defender tenant.
@@ -68,8 +68,8 @@ elsewhere.
 - **G2 — The console agrees with `evaluate`.** Both use one band definition, and the console's
   verdict head shows impact.
 - **G3 — Impact and evidence mean one thing each.**
-  - Impact is what the detected activity, and the same technique from the same actor, directly
-    achieved.
+  - Impact is the immediate outcome of the detected technique, from the same actor, against this
+    target or another one.
   - Evidence is a fact from telemetry. Documentation and a vendor's disposition are not evidence.
 - **G4 — Every evidence item can lead to the query behind it.** The query text is carried in the run
   artifact in a block of fixed maximum size. Citing does not change how a query result is
@@ -130,21 +130,23 @@ elsewhere.
   - If the pilot forces a wording change, its runs are discarded and the condition moves once more,
     before any harm-check run.
   - Phases 2–4 stay on one unmerged branch until the harm check passes.
-- **D3 — Impact is what the detected activity directly achieved.** Specifically, the same technique,
-  from the same actor, against this target or another one. Three things are not this alert's
-  impact:
-  - a later stage of the same campaign that gained access another way;
-  - another actor's activity on the same accounts or hosts;
-  - delivery or reach without effect.
+- **D3 — Impact is the immediate outcome of the detected technique itself.** That means the same
+  technique, from the same actor, against this target or another one.
+  - For a sign-in, the outcome is access, or none.
+  - For a message, the outcome is delivery, which on its own is reach and rates `none`.
+  - For execution, the outcome is what ran.
 
-  Activity that a control blocked is `none`, or `contained` if it was reverted. Compromise that is
-  not this alert's impact reaches the T1 through entity state (D8) and the card's "Compromised"
-  line (D11). *Rationale:* this is the reading the ground truth encodes.
-  - `disabled-account-signins` is `confirmed-compromise`. The same sign-ins from the same address
-    succeeded as adelev.
+  Anything that followed is a later stage and not this alert's impact, even if this technique
+  enabled it: credential use, takeover, persistence, exfiltration. Another actor's activity on the
+  same accounts or hosts is not this alert's impact either. Activity that a control blocked rates
+  `none`, or `contained` if it was reverted. Compromise that is not this alert's impact reaches the
+  T1 through entity state (D8) and the card's "Compromised" line (D11). *Rationale:* this is the
+  reading the ground truth encodes, and the other 12 scenarios agree with it.
+  - `disabled-account-signins` is `confirmed-compromise`. The same sign-in technique from the same
+    address gained access as adelev.
   - `aws-bob-jones-readonly` is `none`. mirage compromised the account, but mirage is another actor.
-  - `phishing-quarantined` is `none`. The campaign's other mails were delivered, but delivery is
-    reach, and mirage's takeover is a later stage.
+  - `phishing-quarantined` is `none`. The campaign's mail to mirage was delivered, and delivery is
+    reach. mirage's takeover is a later stage, even though that mail enabled it.
 - **D4 — The prompt defines evidence.**
   - Evidence is a telemetry fact.
   - Documentation, schema descriptions, and a vendor's or Sentinel's own alert status are context,
@@ -178,7 +180,9 @@ elsewhere.
   - `openQuestion { ask ≤200, who: user | asset-owner | admin | t2 }`;
   - `benignBasis` (`rule-misfire | authorised-activity`, used when `tpPercent` ≤ 40);
   - `entities` (≤8 of `{ value ≤120, kind: account | host | ip | domain | app | file | other, state:
-    compromised | targeted-only | clean | unknown }`).
+    compromised | targeted-only | attacker-controlled | clean | unknown }`). `attacker-controlled`
+    covers the actor's own infrastructure: source addresses, sender domains, payload files. It never
+    counts as compromise.
 - **D9 — Every verdict description is reworded in the same hash move.**
   - `tpPercent` and `fpPercent` become the likelihood the activity is, or is not, malicious.
   - `tpReason`/`fpReason` become "the strongest evidence for this side, stated even when this side
@@ -201,44 +205,55 @@ elsewhere.
   - it asks about a fact and recommends no remediation;
   - it is bounded and optional;
   - it states uncertainty, not an action.
-- **D11 — The comment is a deterministic card with a fixed drop order** (§4.3).
-  - These are never dropped:
-    - the headline;
-    - the reason: `decisive`, or else the leading side's reason (both at 41–59);
-    - a "Compromised:" line, when any entity is `compromised`;
-    - the first evidence item;
-    - the closing line.
-  - The rest is dropped from the bottom up when space runs out: the narrative first, then evidence
-    items 3 and 2, then the falsifier, then the open question.
-  - At ≤40, the falsifier ranks above evidence items 2–3.
-  - A long section is cut at a sentence boundary, never mid-sentence.
-  - Citation tokens are stripped.
-  - Every published field is defanged, the new ones included.
-  - The benign line reads "Leading explanation: authorised activity" (or "detection misfire"). It is
-    a basis, not a determination.
+- **D11 — The comment is a deterministic card with capped parts and a fixed drop order** (§4.3).
+  - These parts are never dropped, and each has a cap:
+
+    | Part | Cap |
+    |---|---|
+    | Headline, including `benignBasis` as "(leading explanation: authorised activity)" or "(… detection misfire)" | 110 |
+    | Reason: `decisive`, or the leading side's reason; at 41–59 both sides, ≤150 each | 300 |
+    | "Compromised:" line, entities in state `compromised` only, then "+N more" | 120 |
+    | First evidence item | 280 |
+    | Closing line | 70 |
+
+    With the marker (≤54 for a 40-character alert id), labels and line breaks, the set is at most
+    about 960 characters.
+  - The other parts are dropped bottom-up when space runs out: the narrative first, then evidence
+    items 3 and 2, then the falsifier, then the open question. At ≤40, the falsifier ranks above
+    evidence items 2–3.
+  - A capped or cut part ends at the last sentence boundary inside the cap. If there is none, it ends
+    at the last word boundary followed by "…".
+  - Citation tokens are stripped, and every published field is defanged, the new ones included.
+  - "Leading explanation" states a basis, not a determination.
 - **D12 — One band definition, in `@soc/contracts`.** `BANDS` moves out of
   `scripts/evaluate/scoring.ts`, and the console and `evaluate` both import it. The legacy 30–70
   band stays in `scoring.ts`, for `band⁰` only.
 - **D13 — `evaluate` reports more and scores the same.**
-  - Scenario files gain an optional `compromisedEntities: string[]`, and the `Scenario` Zod schema
-    learns it (`apps/mock-sentinel/src/scenarios/scenarios.ts:43`).
+  - Scenario files gain an optional `compromisedEntities: string[]` listing victim assets only, and
+    the `Scenario` Zod schema learns the field (`apps/mock-sentinel/src/scenarios/scenarios.ts:43`).
   - *Missed compromise* is measured against the scenario's own list.
-  - *Wrong compromise* is an entity marked `compromised` that appears in no scenario's list. So
-    marking mirage compromised in bob.jones is correct.
+  - *Wrong compromise* is an entity marked `compromised` that appears in no scenario's list, so
+    marking mirage compromised in bob.jones is correct. `attacker-controlled` entities count
+    towards neither measure.
   - Also reported: citation resolution, *table match* (whether a cited query reads a table the
     evidence item names, comparing the agent's text with the agent's call), and open-question
     presence on inconclusive scenarios.
   - Verdict and impact pass/fail are untouched. This is the AGENTS.md §15 change to what `evaluate`
     reports; the framing approved it.
 - **D14 — The harm check is the measurement, and it can see impact.**
-  - `scripts/harm-check.ts` gains a paired, pre-registered impact-match member. It is the
-    per-scenario rate of `impact` equal to the key, alongside Brier and the query-failure classes,
-    under the same Holm correction.
+  - `scripts/harm-check.ts` gains a paired, pre-registered impact *miss-rate* member. It is
+    lower-is-better, like the others. A failed or unscored draw counts as a miss. It sits alongside
+    Brier and the query-failure classes, under the same Holm correction.
+  - The family test cannot see one scenario collapsing. So two guard scenarios,
+    `disabled-account-signins` and `phishing-quarantined`, get 6 arm-B draws each and pre-registered
+    floors: at least 3 of 6 must match the key. At baseline rates that passes about 87% of the time,
+    and about 29% if the rate halves.
+  - Pilot runs never enter arm B.
   - The check runs 14 scenarios × 3 draws per arm on `gpt-5.6-luna`.
   - Arm A is `main`. It reuses runs whose condition key matches and draws new ones only for the
     rest.
   - Arm B is this branch.
-  - The ship rule is no member worse after Holm.
+  - The ship rule is no member worse after Holm, both guard floors met, and the D3 target below.
   - The target D3 exists for is ≥3 of 6 bob.jones and jane.smith draws returning `none`. The baseline
     is 1 of 24, so this difference is detectable at this size. Smaller per-scenario changes are not.
 - **D15 — Failure path.**
@@ -254,13 +269,15 @@ elsewhere.
   condition stops a model that appends `[q1]` to everything from passing.
 - **A2** — Five optional fields do not raise turns, tokens or validation failures by a material
   amount. The harm check reports all three.
-- **A3** — The D11 card fits in 1,000 characters for every corpus summary, and for a summary with
-  every field at maximum length, without dropping a never-dropped part. AC2 and AC14 check this.
+- **A3** — With the D11 caps, the card fits in 1,000 characters for every corpus summary, and for
+  a summary with every field at schema maximum, without dropping a never-dropped part. A real
+  failure case for the uncapped design exists in `.data/research/prd14-phase0/`: 58% TP, with
+  reasons of 243 and 314 characters. AC2 and AC14 check this.
 - **A4** — Each scenario's compromised entities can be read off its existing `summary`. A scenario
   where they cannot gets no list and is reported.
 - **A5** — The D3 wording moves bob.jones and jane.smith to `none` without costing
-  `disabled-account-signins` its `confirmed-compromise`. The pilot checks this first, and the harm
-  check confirms it.
+  `disabled-account-signins` its `confirmed-compromise`, or `phishing-quarantined` its `none`. The
+  pilot smoke-tests this, and the harm check's guard floors decide it.
 
 ### 4.3 Design details
 
@@ -274,7 +291,7 @@ openQuestion?: { ask: String(1..200), who: "user"|"asset-owner"|"admin"|"t2" }
 benignBasis?:  "rule-misfire" | "authorised-activity"
 entities?:     Array<{ value: String(1..120),
                        kind:  "account"|"host"|"ip"|"domain"|"app"|"file"|"other",
-                       state: "compromised"|"targeted-only"|"clean"|"unknown" }>(0..8)
+                       state: "compromised"|"targeted-only"|"attacker-controlled"|"clean"|"unknown" }>(0..8)
 ```
 
 Descriptions change per D9. `keyEvidence` and `researchDone` state the citation form and the
@@ -302,12 +319,11 @@ Sentinel alerts (30,000 characters), keeps every section and adds `researchDone`
 for Defender incidents applies D11's drop order to fit 1,000 characters.
 
 ```text
-Automated investigation — 25% likely malicious; impact none.
-Leading explanation: authorised activity.                    ← benignBasis, when present
-<decisive, or the leading side's reason>
-Compromised: mirage (account), 198.51.100.42 (ip)             ← state=compromised, ≤200 chars, "+N more"
+Automated investigation — 25% likely malicious (leading explanation: authorised activity); impact none.
+<decisive, or the leading side's reason; ≤300>
+Compromised: mirage (account)                                 ← state=compromised only, ≤120, "+N more"
 Key evidence:
-- <keyEvidence[0..2], citation tokens stripped>
+- <keyEvidence[0] ≤280, then [1..2]; citation tokens stripped>
 Would change the verdict: <falsifier>
 Open question (asset owner): <openQuestion.ask>
 What happened: <whatHappened, cut at a sentence boundary>
@@ -338,7 +354,8 @@ Automated agent; this alert's status and classification are unchanged.
 
 **`evaluate` and the harm check.**
 
-- `report.ts` prints the D13 columns. Entity comparison is case-insensitive, on the UPN local part.
+- `report.ts` prints the D13 columns. Entity comparison is on the full value, case-insensitive.
+  Local-part matching would span three unrelated tenants.
 - `condition.ts` learns the new fields for shape inference.
 - `harm-check.ts` gains the D14 impact member.
 
@@ -375,7 +392,8 @@ and `provenance.test.ts` is untouched. This phase may merge on its own.
 1. F3 is proved first, with a faux-model submission carrying an invalid nested field.
 2. Then the D3/D4 prompt, the D9 descriptions, the D8 fields, the D5–D7 citation registry, the
    prefix and the hashed marker, the classifier strip, and the record fields.
-3. Then the pilot: 12 investigations on the model of record.
+3. Then the pilot, a smoke test of 12 investigations on the model of record. Its n=2–3 checks catch
+   only gross failure. The harm check decides.
 
    | Scenario | Draws |
    |---|---|
@@ -414,10 +432,10 @@ summaries, both 2026-12-20. Phase 4 fills in arm B.
 
 | Measure | Baseline | Expectation |
 |---|---|---|
-| Harm check: members worse after Holm (Brier, query classes, impact match) | — | 0 (ship rule) |
+| Harm check: members worse after Holm (Brier, query classes, impact miss rate) | — | 0 (ship rule) |
 | bob.jones + jane.smith draws with impact `none` | 1 of 24 | ≥3 of 6 |
-| `disabled-account-signins` impact `confirmed-compromise` | 9 of 14 | reported; this sample size can detect only a large drop |
-| `phishing-quarantined` impact `none` | 10 of 14 | reported |
+| `disabled-account-signins` impact `confirmed-compromise` | 9 of 14 | ≥3 of 6 (guard floor) |
+| `phishing-quarantined` impact `none` | 10 of 14 | ≥3 of 6 (guard floor) |
 | Low-TP runs whose `tpReason` argues against TP (framing heuristic, run as a command) | 239 of 248 | reported; expected far lower |
 | `keyEvidence` items citing documentation | 65 runs | reported; expected near 0 |
 | `keyEvidence` items with a resolved citation, and how many of those are table matches | n/a | ≥50% resolved, ≥75% of those table matches (A1) |
@@ -445,16 +463,16 @@ summaries, both 2026-12-20. Phase 4 fills in arm B.
 - [ ] **AC1** — Given the bob.jones summary from a real run (fixture captured from `.data/`, dated
       beside it), When `findingsComment` renders it for a Defender incident, Then:
       - the body is at most 1,000 characters;
-      - the headline, the full leading-side reason, the first evidence item and the closing line are
-        present;
+      - the headline, the leading-side reason (capped per D11), the first evidence item (capped)
+        and the closing line are present;
       - any narrative section is a prefix of `whatHappened` ending at a sentence boundary;
       - no citation token and no forbidden word appears;
       - nothing claims queries are in the artifact.
 
       _(test: unit, fixture captured from the local run corpus)_
 - [ ] **AC2** — Given every completed summary in the local corpus, When each is rendered for a
-      Defender incident, Then every body meets AC1's conditions. The command prints the count
-      checked and the failures (zero). _(test: integration, the local run corpus)_
+      Defender incident, Then every body meets AC1's conditions. That includes the 58% case named
+      in A3. The command prints the count checked and the failures (zero). _(test: integration, the local run corpus)_
 - [ ] **AC3** — Given runs at 35, 40, 41, 59 and 60% TP, When the console and `evaluate` classify
       them, Then both give the same band for each. _(test: unit)_
 - [ ] **AC4** — Given a run at 25% TP with impact `contained`, When the console opens it, Then the
@@ -489,7 +507,8 @@ summaries, both 2026-12-20. Phase 4 fills in arm B.
 - [ ] **AC9** — Given the citation-marker constant, When its format changes, Then `promptHash`
       changes, and so does the condition key derived from it. _(test: unit)_
 - [ ] **AC10** — Given the Phase 2 pilot (12 investigations on the model of record), When it
-      completes, Then all of the following hold:
+      completes, Then all of the following hold (a smoke test; at n=2–3 these catch only gross
+      failure):
       - the provider rejects no request for its schema;
       - at least 50% of `keyEvidence` items carry a resolved citation;
       - at least 75% of those citations are table matches;
@@ -513,16 +532,19 @@ summaries, both 2026-12-20. Phase 4 fills in arm B.
       `bun run evaluate` runs, Then:
       - it prints citation resolution, table match, wrong and missed compromise, and open-question
         presence;
-      - a bob.jones run that marks mirage compromised shows no wrong compromise;
+      - a bob.jones run that marks mirage `compromised` and 203.0.113.77 `attacker-controlled`
+        shows no wrong compromise;
       - every verdict and impact score is identical to the same command before this PRD.
 
       _(test: integration)_
 - [ ] **AC14** — Given a summary with every field at maximum length and a compromised entity, When
       it is rendered for a Defender incident, Then:
       - the body is at most 1,000 characters;
-      - every never-dropped part (D11) is present;
+      - every never-dropped part (D11) is present, within its cap;
       - the parts that were dropped follow the D11 order;
-      - each cut section is a prefix of its source ending at a sentence boundary.
+      - each capped or cut part is a prefix of its source, ending at a sentence boundary or with "…"
+        after a word boundary;
+      - an `attacker-controlled` entity never appears on the Compromised line.
 
       _(test: unit)_
 - [ ] **AC15** — Given a URL in `decisive`, `falsifier`, `openQuestion.ask` and an entity value, When
@@ -537,8 +559,10 @@ summaries, both 2026-12-20. Phase 4 fills in arm B.
 
       _(test: live, the Defender test tenant)_
 - [ ] **AC17** — Given the D14 harm check, When arm B is compared with arm A, Then no member (Brier,
-      query classes, impact match) is worse after Holm. At least 3 of the 6 bob.jones and jane.smith
-      draws report `none`. §6 records the remaining measures. _(test: live, model of record)_
+      query classes, impact miss rate) is worse after Holm. Both guard floors hold: at least 3 of 6
+      arm-B draws match the key on `disabled-account-signins` and on `phishing-quarantined`. At
+      least 3 of the 6 bob.jones and jane.smith draws report `none`. §6 records the remaining
+      measures. _(test: live, model of record)_
 
 ## 10. Open questions
 
@@ -546,8 +570,9 @@ summaries, both 2026-12-20. Phase 4 fills in arm B.
    after analysts decide faster with it. *Recommendation:* no. Every new field is optional, and the
    layout is renderer-only, so it can change after the study without moving a hash. Phase 1 gives
    the study its first version. This needs your word at build approval.
-2. **Credits.** The pilot needs 12 investigations. The harm check needs up to 84, or 42 if arm A
-   reuses runs with a matching condition key. All on `gpt-5.6-luna`. If no credits are available,
+2. **Credits.** The pilot needs 12 investigations. The harm check needs up to 96: 42 + 12 in arm B,
+   because the guard scenarios run 6 draws, and 42 in arm A. That falls to 54 if arm A reuses runs
+   with a matching condition key. All on `gpt-5.6-luna`. If no credits are available,
    AC10 and AC17 are carried, and Phases 3–4 wait.
 3. **Defender test-tenant access for AC16.** It needs credentials and a fresh incident at Phase 4.
    Without them AC16 is carried.
