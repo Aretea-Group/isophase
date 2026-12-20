@@ -1,8 +1,8 @@
 # PRD-15 — The analyst window
 
 **Status:** Draft. Reworked 2026-12-20 around the analyst window, on the maintainer's word ("yes,
-rework PRD-15 around the analyst window"). Round-1 findings on the rework are applied; round 2 is
-pending.
+rework PRD-15 around the analyst window"). Design reviewed 2026-12-20: two rounds on the rework. Round 2 found no blocking issue, and its
+findings are applied. Awaiting build approval.
 **Depth:** Deep. The PRD:
 
 - restructures the console's main pane;
@@ -125,9 +125,10 @@ show what was ruled out and what was compromised elsewhere.
 - **Fixing verdict error on bob.jones and jane.smith.** jane.smith is judged TP in 10 of 12 draws.
   The harm check's Brier member watches this; the PRD does not target it.
 - **A timeline or enumerated hypotheses.** Roadmap §5.
-- **Interpreting query results in the console.** The outcome class comes from the investigator's own
-  classifier, carried in the tool's `details`. The console never reads result rows to decide
-  anything (AGENTS.md §10).
+- **Interpreting query results in the console beyond the investigator's own classifier.** The
+  outcome class is `classifyQueryOutcome`, the same function behind the artifact's `queryOutcomes`
+  counters. New traces record it, and older traces have it applied by the console's data layer. No
+  other judgement about result rows is made (AGENTS.md §10; ADR 018 records this exception).
 - **Changing the trace default.** Console-started runs already trace (`apps/console/src/index.ts:63`).
   CLI and `--watch` runs stay opt-in (`INVESTIGATOR_TRACE`), and their Investigation tab says
   "not traced".
@@ -149,9 +150,12 @@ show what was ruled out and what was compromised elsewhere.
 - **D1 — The window is built first, and it is complete.**
   - **Phase 1** builds the three tabs and the full Case and Investigation layouts, including the
     sections for fields the agent does not produce yet. Those sections are tested against a
-    hand-written fixture at maximum length. Phase 1 also sets the field caps from the layout budget,
-    and adds the outcome class to the tool's `details`, which the model never sees. No hash moves,
-    and Phase 1 may merge on its own.
+    hand-written fixture at maximum length. Phase 1 also:
+    - sets the field caps from the layout budget;
+    - moves `classifyQueryOutcome` and the citation-token pattern into `@soc/contracts`;
+    - has the harness record a model-invisible `query_step` trace event.
+
+    No hash moves, and Phase 1 may merge on its own.
   - **Phase 2** changes the agent's contract, behind two small live pilots.
   - **Phase 3** connects `evaluate` and the comment to the contract.
   - **Phase 4** measures and publishes.
@@ -170,14 +174,20 @@ show what was ruled out and what was compromised elsewhere.
   - **Following a live run:** when the newest step is selected (or nothing is), new steps move the
     selection to the newest. When another step is selected, the selection and scroll stay put.
   - Nothing is pinned. The verdict line is simply the first row, and the Case tab opens at the top.
+  - The Case and Investigation keys apply only while pane [4] has focus. Today ⏎ is not
+    focus-gated (`apps/console/src/ui/app.ts:2149-2156`), and gating it is part of this change.
+    Compose and filter modes keep taking every key first.
+  - D2's follow rule replaces the Stream tab's `F` sticky-scroll toggle.
 - **D3 — The Case layout, for a 68-column usable width.** The first screen holds, top to bottom:
   1. the verdict line: band, likelihood, impact;
   2. the alert facts: severity, incident time, asset;
   3. Decisive;
   4. Would flip;
-  5. Entities by state;
+  5. Entities by state, at most 3 lines: compromised entities first, then the rest, then "+k more";
   6. Open question;
-  7. the first evidence item.
+  7. the first evidence item, at most 2 lines ending in "…". ⏎ shows it in full.
+
+  Values sit in a 56-column text column beside a 12-column label gutter.
 
   Below the first screen come the rest of the evidence, "Checked, nothing found", and then the
   collapsed "What happened" and "Why the alert fired".
@@ -192,32 +202,41 @@ show what was ruled out and what was compromised elsewhere.
 
   While a run is live, the tab shows `INVESTIGATING · N steps · latest: <purpose>` under the alert
   facts.
-- **D4 — An Investigation step is one call.** Its columns, in order:
-  - step number and citation id;
-  - what it asked: `purpose`, or for older traces the query's `where` filters with the table and
-    time window removed, truncated;
-  - source table;
-  - outcome class and row count;
-  - the cited marker.
+- **D4 — An Investigation step is one call, drawn on two lines.**
+  - **Line 1:** step number, citation id, source table, outcome class with row count, and the cited
+    marker.
+  - **Line 2:** what the step asked, which is one of:
+    - `purpose`;
+    - for older traces, the KQL pipeline after its leading table, with only the time-window stage
+      removed, whitespace collapsed and truncated to the line, so the shaping operator survives;
+    - for non-KQL or unparseable queries, the raw text, truncated.
 
-  The outcome class comes from `details.outcome`, which the tool layer sets from
-  `classifyQueryOutcome`. That is the same classifier that already counts `zero_rows`, so a
-  `count()` of 0 reads `empty`. Older traces have no class; they show the row count followed by "·
-  unclassified". An in-flight call shows `running`. One footer line carries turns, tokens, cost and
-  duration. Reasoning appears as one dim line per turn.
-- **D5 — The field caps come from the layout budget.** Phase 1 renders the D3 first screen with
-  every field at its proposed cap. The proposed caps are:
+  The outcome class is `classifyQueryOutcome`, which counts a `count()` of 0 as `zero_rows` and
+  shows it as `empty`. The class reaches the console in one of two ways:
+  - **New traces:** the harness emits a `query_step { toolCallId, outcome, citationId? }` event for
+    every query call, including engine errors and argument-validation failures. A thrown tool
+    reaches Pi as `details: {}`, so `details` cannot carry the class. The event is harness-owned
+    and model-invisible, like `schema_coverage` (`apps/investigator/src/harness.ts:41,247,376-386`).
+  - **Older traces:** the console's data layer applies the same function, from `@soc/contracts`,
+    to the recorded call and result.
 
-  | Field | Proposed cap |
-  |---|---|
-  | `decisive` | 200 (three lines at 68 columns) |
-  | `falsifier` | 130 |
-  | `openQuestion.ask` | 130 |
-  | entity `value` | 60 |
-  | `purpose` | 60 |
+  An in-flight call shows `running`. One footer line carries turns, tokens, cost and duration, and
+  reasoning shows as one dim line per turn.
+- **D5 — The field caps come from the layout budget.** The budget assumes 56 columns of text. The
+  proposed caps:
 
-  The block must fit in 26 body rows at 120×32. If it does not, Phase 1 lowers the caps before the
-  Phase 2 hash move, never after.
+  | Field | Proposed cap | Lines |
+  |---|---|---|
+  | `decisive` | 200 | ≤4 |
+  | `falsifier` | 110 | ≤2 |
+  | `openQuestion.ask` | 110 | ≤2 |
+  | entity `value` | 40 | one entity per line within D3's 3-line clamp |
+  | `purpose` | 60 | its own step line, at 64 columns |
+
+  The first screen therefore needs at most about 18 rows: verdict 1, facts 1, live line 1, decisive
+  4, would flip 2, entities 3, open question 2, the first evidence item 2, plus spacing. That is
+  inside the 26 body rows at 120×32. Phase 1 proves it with every field at its maximum (AC3). If the
+  budget fails, Phase 1 lowers the caps before the Phase 2 hash move, never after.
 - **D6 — Impact is the immediate outcome of the detected technique itself.** The same technique,
   from the same actor, against this target or another one, counts:
   - for a sign-in, the outcome is access, or none;
@@ -285,7 +304,11 @@ show what was ruled out and what was compromised elsewhere.
   - The classifier strips the id before it parses the result.
   - The model cites in `keyEvidence` and `researchDone` only. Unknown ids are dropped and counted,
     never rejected.
-  - The artifact records `citations: { resolved, unresolved }` and a `citedQueries` block. That
+  - The token pattern lives in `@soc/contracts` from Phase 1, and the console reads it there.
+  - The console learns a call's id from the `query_step` event (D4), never by parsing the result
+    text.
+  - Each result (`InvestigationResult`) records `citations: { resolved, unresolved }` and a
+    `citedQueries` block. That
     block holds cited calls only, and no results:
     - up to 8 query entries `{ id, source, purpose, kql }`, with `kql` ≤2,000 characters;
     - up to 8 web entries, each `{ id, query }` or `{ id, url }`.
@@ -311,9 +334,10 @@ show what was ruled out and what was compromised elsewhere.
 
   - A capped part ends at a sentence boundary, or at a word boundary followed by "…".
   - Citation tokens are stripped, and every published field is defanged.
-  - The comment uses only the structures today's renderer already publishes: paragraphs separated by
-    blank lines, and "- " item lines. So its line structure carries no new platform risk until
-    AC17 checks it live.
+  - The brief (Defender) form uses only paragraphs separated by blank lines, the one structure
+    `renderBrief` already publishes (`publish.ts:114-127`). Evidence items are separate paragraphs.
+    "- " item lines are allowed only in the full (Sentinel) form, until AC17 shows that Defender
+    keeps them.
 - **D13 — One band definition, in `@soc/contracts`.** Both the console and `evaluate` import it. The
   legacy 30–70 band stays for `band⁰` only.
 - **D14 — `evaluate` reports more and scores the same.**
@@ -340,13 +364,19 @@ show what was ruled out and what was compromised elsewhere.
     - each guard scenario matches its key in at least 3 of 6 arm-B draws;
     - among the bob.jones and jane.smith draws judged ≤40, at least two thirds report `none` and none
       reports `confirmed-compromise`.
+  - **Pre-registered floor.** If fewer than 3 bob.jones and jane.smith draws are judged ≤40, the
+    third rule cannot be evaluated. bob.jones is then topped up by at most 6 more arm-B draws. If
+    that still leaves fewer than 3, AC18 is carried.
   - The unconditional count of `none` is reported, not gated.
   - Pilot runs never enter arm B.
 - **D16 — Two pilots, wording first.**
-  - **Wording pilot:** after the D6, D7 and D9 text changes alone, run 12 investigations: 4
-    bob.jones, 4 jane.smith, 2 `disabled-account-signins`, 2 `phishing-quarantined`.
-    - Gate: among draws judged ≤40, most report `none` and none reports `confirmed-compromise`.
-    - If fewer than 3 draws are judged ≤40, the pilot reports and the harm check decides.
+  - **Wording pilot:** after the D6, D7 and D9 text changes alone, run 12 investigations: 8
+    bob.jones, 2 `disabled-account-signins`, 2 `phishing-quarantined`. bob.jones is judged ≤40 in
+    6 of 12 corpus draws, so 8 draws give at least 3 qualifying draws about 86% of the time.
+    - Gate, on bob.jones draws judged ≤40 only: most report `none`, and none reports
+      `confirmed-compromise`.
+    - If fewer than 3 bob.jones draws are judged ≤40, the pilot reports and the harm check
+      decides.
   - **Contract pilot:** after the `purpose` parameter, the new fields and the citation flow, run 4
     investigations, covering `sunburst-domain-inconclusive` and `aws-bob-jones-readonly`.
     - Gate: the provider accepts the schema, `purpose` is present, and citations meet A1.
@@ -368,9 +398,10 @@ show what was ruled out and what was compromised elsewhere.
 - **A5** — Each scenario's compromised entities can be read off its `summary`.
 - **A6** — The D6 wording moves FP-judged bob.jones and jane.smith draws to `none`, and costs neither
   guard scenario its match.
-- **A7** — The trace already records each call's `details` and arguments (*checked 2026-12-20*: 13
-  `tool_execution_end` events on the bob.jones trace, each with `totalRows`). Adding
-  `details.outcome` needs no new event.
+- **A7** — The trace already records each successful call's `details` and every call's arguments
+  and result text (*checked 2026-12-20*: 13 `tool_execution_end` events on the bob.jones trace).
+  A failed call carries `details: {}`, which is why D4 adds a harness `query_step` event, and why
+  the console classifies older traces itself.
 
 ### 4.3 Design details
 
@@ -396,21 +427,26 @@ Checked, nothing found
 ▸ Why the alert fired
 ```
 
-**Investigation tab:**
+**Investigation tab** (each step takes two lines):
 
 ```text
- #  id   asked                         source         found
- 1       schema: AWSCloudTrail +4
- 2  q1   bob.jones activity by IP      AWSCloudTrail  ok · 3      ●
- 3  q2   who else used 203.0.113.50    AWSCloudTrail  ok · 2      ●
- 4  q3   related alerts for bob.jones  SecurityAlert  empty
+ 1       schema                AWSCloudTrail +4
+ 2  q1   AWSCloudTrail         ok · 3                     ●
+         bob.jones activity by source IP
+ 3  q2   AWSCloudTrail         ok · 2                     ●
+         who else used 203.0.113.50
+ 4  q3   SecurityAlert         empty
+         related alerts for bob.jones
  …
 13       submitted — FP 80 · impact none
  5 turns · 41.2k tokens · $0.0065 · 33 s
 ```
 
-**Investigator, Phase 1.** `query-security-data.ts` adds `outcome: classifyQueryOutcome(...)` to
-`details`. `details` is not sent to the model, so no hash moves.
+**Phase 1 changes outside the console.**
+- `classifyQueryOutcome` and its helpers move to `@soc/contracts`, along with the citation-token
+  pattern. The investigator and `scripts/query-outcomes.ts` import them from there.
+- The harness emits `query_step` when a query call ends, whether it succeeded or failed. Trace
+  events are not sent to the model, so no hash moves.
 
 **Contract, Phase 2.** `summary.ts`, `run.ts` and `tools/*` carry the D8 fields, the D9
 descriptions and the D11 registry. The registry allocates ids synchronously when a call settles.
@@ -449,16 +485,21 @@ this run's own calls.
 
 - builds the three tabs and the D2 key model;
 - builds the full D3 Case layout, with its fallbacks;
-- builds the D4 Investigation steps, with `details.outcome` from the tool;
+- builds the D4 Investigation steps;
+- moves `classifyQueryOutcome` and the token pattern to `@soc/contracts`;
+- has the harness emit the `query_step` event;
 - settles the D5 caps;
 - moves `BANDS` to `@soc/contracts` (D13);
 - renders the comment from the current fields (D12), with defanging and without the false line;
 - adds two console fixtures:
   - one bob.jones lab run with its trace, captured from `.data/bench-prd13/arm-b` with its date
     beside it. This is Training Lab data only, never the company world.
-  - one hand-written maximum-length run that carries every Phase 2 field.
+  - one hand-written maximum-length run that carries every Phase 2 field: 8 entities × 40
+    characters, a 500-character first evidence item, every other field at its cap, and 9 cited
+    queries.
 
-*Exit:* AC1–AC8 green and `bun run check` green. `promptHash` and `submissionHash` are unchanged.
+*Exit:* AC1–AC8 and AC19 green, and `bun run check` green. `promptHash` and `submissionHash` are
+unchanged.
 This phase may merge on its own.
 
 **Phase 2 — The agent's contract, behind two pilots.** In order:
@@ -496,7 +537,7 @@ arm B.
 | Measure | Baseline | Expectation |
 |---|---|---|
 | Harm-check members worse after Holm (Brier, query classes, impact miss rate) | — | 0 |
-| bob.jones/jane.smith draws judged ≤40 that report `none` / `confirmed-compromise` | 8 of 24 draws judged ≤40; their split is measured in arm A | ≥⅔ / 0 |
+| bob.jones/jane.smith draws judged ≤40 that report `none` / `confirmed-compromise` | 1 / 1 of 8 (8 of 24 judged ≤40) | ≥⅔ / 0 |
 | bob.jones/jane.smith draws reporting `none`, unconditional | 1 of 24 | reported |
 | `disabled-account-signins` = `confirmed-compromise` | 9 of 14 | ≥3 of 6 (guard) |
 | `phishing-quarantined` = `none` | 10 of 14 | ≥3 of 6 (guard) |
@@ -518,7 +559,7 @@ arm B.
 ## 8. Legacy removal checklist
 
 - [ ] The Agent stream and Activity tabs. `streamBody` and `activityBody` merge into the
-      Investigation body.
+      Investigation body, and the Stream-only `F` sticky-scroll toggle goes with them.
 - [ ] The 30–70 `verdictBand` and its stale docstring.
 - [ ] "For / Against" heading the verdict.
 - [ ] `renderBrief`'s false closing line and its mid-sentence clip.
@@ -540,12 +581,17 @@ arm B.
       "FOR — TRUE POSITIVE" does not appear. "What happened" and "Why the alert fired" are
       collapsed, and ⏎ expands each. _(test: e2e, OpenTUI test renderer)_
 - [ ] **AC3** — Given the hand-written maximum-length run, When the Case tab renders at 120×32, Then
-      the D3 first-screen block fits in the 26 body rows with no field cut mid-word. The fixture's
-      field lengths equal the D5 caps recorded in the PRD. _(test: e2e, OpenTUI test renderer)_
+      the D3 first-screen block fits in the 26 body rows with no field cut mid-word. Entities stop
+      at 3 lines ending in "+k more". The first evidence item stops at 2 lines ending in "…". The
+      fixture holds 8 entities × 40 characters, a 500-character first evidence item, and every D5
+      field at its cap. _(test: e2e, OpenTUI test renderer)_
 - [ ] **AC4** — Given the captured run, When the Investigation tab renders, Then:
       - there is one row per call (13);
-      - two different queries on the same table show different "asked" text;
-      - every row shows its source and row count, marked "unclassified";
+      - no query step's "asked" line is blank;
+      - no two different queries in the fixture share their "asked" text;
+      - every step shows its source and an outcome class, computed by the console's data layer
+        because this trace predates `query_step`. The class matches `classifyQueryOutcome` on the
+        same call.
       - one footer line carries turns, tokens and cost;
       - no step row carries a cost;
       - ⏎ on a step shows its KQL and result.
@@ -559,9 +605,15 @@ arm B.
       - The Case tab reads `INVESTIGATING · 3 steps` with the latest step.
 
       _(test: e2e, OpenTUI test renderer)_
-- [ ] **AC6** — Given a faux-model investigation over FixtureQL, When the model runs a `count()`
-      that matches nothing and a query that returns rows, Then the trace records `details.outcome`
-      as `zero_rows` and `ok`, and `promptHash` is unchanged. _(test: integration, mocks the model)_
+- [ ] **AC6** — Given a faux-model investigation over FixtureQL, When the model makes four calls:
+      - a `count()` that matches nothing;
+      - a query that returns rows;
+      - a query the engine rejects;
+      - a call that fails argument validation;
+
+      Then the trace carries one `query_step` event per call, with outcomes `zero_rows`, `ok`, the
+      engine error's class and `tool_argument`. `promptHash` is unchanged.
+      _(test: integration, mocks the model)_
 - [ ] **AC7** — Given runs at 35, 40, 41, 59 and 60%, When the console and `evaluate` classify them,
       Then both give the same band for each. _(test: unit)_
 - [ ] **AC8** — Given every completed summary in the local corpus, When each is rendered for a
@@ -569,7 +621,7 @@ arm B.
       - is at most 1,000 characters;
       - keeps its never-dropped parts within their caps;
       - ends no part mid-sentence;
-      - uses only blank-line paragraphs and "- " lines;
+      - uses only paragraphs separated by blank lines;
       - contains no citation token and no forbidden word;
       - makes no claim about queries.
 
@@ -637,7 +689,7 @@ arm B.
       prior marker, When the comment is published and read back through Graph, Then:
       - the outcome is `published`;
       - the text is at most 1,000 characters;
-      - paragraphs and item lines survive;
+      - paragraphs survive;
       - no citation token or forbidden word appears.
 
       _(test: live, the Defender test tenant)_
@@ -648,14 +700,22 @@ arm B.
         `confirmed-compromise`.
 
       §6 records the rest. _(test: live, model of record)_
+- [ ] **AC19** — Given the hand-written maximum-length run with 9 cited queries and no trace, When
+      the Case tab is focused and ⏎ is pressed on the first evidence link, Then the detail shows that
+      query's purpose and KQL from `citedQueries`, and esc returns. A link to the 9th cited query
+      reads "not kept". With pane [1] focused instead, ⏎ does not act on the Case tab.
+      _(test: e2e, OpenTUI test renderer)_
 
 ## 10. Open questions
 
 1. **Does Phase 3 wait for the T1/T2 analyst study?** *Recommendation:* no. Phase 1 gives the study
    the window, and its layout can change after the study without moving a hash, because the caps
    are settled in Phase 1. This needs your word at build approval.
-2. **Credits.** The pilots take 16 investigations. The harm check takes up to 96: 54 in arm B and
-   42 in arm A, or 54 if arm A reuses runs. All on `gpt-5.6-luna`. Without credits, AC12 and AC18
+2. **Credits.** The pilots take 16 investigations. The harm check takes up to 102:
+   - arm B: 54, plus up to 6 top-up draws;
+   - arm A: 42, none if arm A can reuse existing runs.
+
+   All on `gpt-5.6-luna`. Without credits, AC12 and AC18
    are carried and Phases 2–4 wait, while Phase 1 still ships.
 3. **Defender test-tenant access for AC17.** Credentials and a fresh incident are needed at Phase
    4. Without them, AC17 is carried.
