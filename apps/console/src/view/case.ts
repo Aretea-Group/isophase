@@ -469,7 +469,15 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
       .filter(([, n]) => n > 0)
       .toSorted(([, a], [, b]) => b - a)
       .map(([name, n]) => `${n} ${outcomeWord(name) ?? name.replaceAll("_", " ")}`);
-    for (const piece of wrap(all.join(" · "), text + 10)) detail.push([{ text: piece }]);
+    // Broken between classes, never inside one: "1 no time column" stays on one line.
+    let line = "";
+    for (const item of all) {
+      if (line !== "" && line.length + 3 + item.length > text + 10) {
+        detail.push([{ text: line }]);
+        line = item;
+      } else line = line === "" ? item : `${line} · ${item}`;
+    }
+    if (line !== "") detail.push([{ text: line }]);
   }
   detail.push("", [{ text: " step  source                   outcome    window", tone: "label" }]);
   for (const source of sources) {
