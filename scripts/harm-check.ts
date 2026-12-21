@@ -18,7 +18,7 @@ import {
   isFailure,
   QUERY_OUTCOME_CLASSES,
   type QueryOutcomeClass,
-} from "../apps/investigator/src/query-outcomes.ts";
+} from "../packages/contracts/src/query-outcomes.ts";
 import { loadScenarios } from "../apps/mock-sentinel/src/scenarios/scenarios.ts";
 import { buildReport, type Cell } from "./evaluate/report.ts";
 import { baseRate, type Verdict } from "./evaluate/scoring.ts";

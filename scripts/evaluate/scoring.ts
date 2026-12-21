@@ -6,29 +6,14 @@
  * fixtures and what keeps the answer key in exactly one place (PRD-2 §20).
  */
 
+import { BANDS } from "../../packages/contracts/src/assessment.ts";
+
 /** What a perfectly calibrated answer would report, as a probability. */
 export type Target = 0 | 0.5 | 1;
 export type Verdict = "true-positive" | "false-positive" | "inconclusive";
 
-/**
- * The verdict bands (PRD-6 §6.10).
- *
- * These **partition** `[0, 100]`: no percentage satisfies two classes. The previous bands overlapped
- * — a true positive passed at `>= 60` while an inconclusive passed across `30–70` — so a constant
- * `65` was simultaneously a passing true positive and a passing inconclusive, and a stub answering
- * it to every alert scored 12/14 without issuing a query.
- *
- * Measured across the 40 scoreable draws on disk when this landed, the partition flips exactly one:
- * `app-credential-added` at `tp=60`. That draw is also the best-calibrated inconclusive answer in
- * the corpus (Brier 0.010), marked FAIL for sitting one point over a boundary — which is the
- * argument for `skill` below rather than against the partition. Both columns print.
- */
-export const BANDS = {
-  falsePositiveMax: 40,
-  inconclusiveMin: 41,
-  inconclusiveMax: 59,
-  truePositiveMin: 60,
-} as const;
+/** The verdict bands live in `@soc/contracts`, so the console reads the same ones (PRD-15 D13). */
+export { BANDS };
 
 /** The pre-partition bands, kept only so `band⁰` can print beside `band` for one release. */
 export const LEGACY_BANDS = {

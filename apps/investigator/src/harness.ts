@@ -31,7 +31,7 @@ import {
   emptyOutcomeCounts,
   queryArgument,
   type QueryOutcomeClass,
-} from "./query-outcomes.ts";
+} from "@soc/contracts";
 import { skillSectionName } from "./skills.ts";
 import type { SecuritySourceSet } from "./source-profile.ts";
 import { createInvestigationTools, INVESTIGATION_TOOL_NAMES } from "./tools/index.ts";

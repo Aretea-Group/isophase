@@ -45,3 +45,28 @@ export {
 } from "./query-egress.ts";
 export { SecurityAlert, SecuritySchema } from "./security-source.ts";
 export { SchemaColumn, SchemaResponse, SchemaTable } from "./schema.ts";
+export { KUSTO_IDENTIFIER, leadingTable } from "./kql-text.ts";
+export {
+  classifyQueryOutcome,
+  COLUMN_REPAIR_MARKER,
+  emptyOutcomeCounts,
+  engineMessage,
+  isFailure,
+  QUERY_OUTCOME_CLASSES,
+  queryArgument,
+  SUCCESS_CLASSES,
+  unresolvedName,
+  type QueryCall,
+  type QueryOutcomeClass,
+} from "./query-outcomes.ts";
+export {
+  assessmentOf,
+  BANDS,
+  bandOf,
+  BENIGN_BASES,
+  type Assessment,
+  type Band,
+  type BenignBasis,
+  type Lean,
+} from "./assessment.ts";
+export { CITATION_TOKEN, citationIds, stripCitations } from "./citations.ts";
