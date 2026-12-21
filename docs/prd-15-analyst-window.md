@@ -868,8 +868,10 @@ this run's own calls.
 
 - **F1** — Graph caps an incident comment at 1,000 characters. *Verified* on the live tenant
   (ADR 013 §8).
-- **F2** — Defender keeps the comment's paragraphs and item lines. *Unverified* for this layout,
-  although it uses only structures already published. AC17 depends on it.
+- **F2** — Defender keeps the comment's paragraphs and item lines. ~~*Unverified* for this layout,
+  although it uses only structures already published.~~ *Verified* for paragraphs 2026-12-21 by
+  AC17: seven blank-line paragraphs read back through Graph unchanged. Item lines stay unverified,
+  and the brief form still does not use them (D12). AC17 depends on it.
 - **F3** — Pi validates required parameters and optional nested TypeBox parameters, and returns a
   violation as a correctable tool error. ~~*Unverified* for nested objects.~~ *Verified*
   2026-12-21 by AC10: a nested `openQuestion.who` and `wouldFlip[0].status` outside their enums
@@ -1181,7 +1183,7 @@ arm B.
 
       _(test: unit)_
       _(evidence: apps/investigator/test/publish.test.ts:523 · bun test apps/investigator/test/publish.test.ts -t "PRD-15 AC16" · 2026-12-21)_
-- [ ] **AC17** — Given a Phase-3 summary from a live run and a Defender test-tenant incident with no
+- [x] **AC17** — Given a Phase-3 summary from a live run and a Defender test-tenant incident with no
       prior marker, When the comment is published and read back through Graph, Then:
       - the outcome is `published`;
       - the text is at most 1,000 characters;
@@ -1189,6 +1191,7 @@ arm B.
       - no citation token or forbidden word appears.
 
       _(test: live, the Defender test tenant)_
+      _(evidence: live Haiku 5.5 run on a fresh test-tenant incident with no prior comment; published, read back at 979 characters, 7 paragraphs intact, no citation token, no forbidden word · .data/research/prd15-ac17-2026-12-21/readback.txt (local) · 2026-12-21)_
 - [ ] **AC18** — Given the D15 harm check, When arm B is compared with arm A, Then no member is
       worse after Holm. §6 records the rest. _(test: live, model of record)_
 - [x] **AC19** — Given the hand-written maximum-length run with 9 cited queries and no trace, When
