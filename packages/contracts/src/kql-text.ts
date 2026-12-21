@@ -107,3 +107,21 @@ const NON_TABLE_LEAD = new Set([
   "materialize",
   "view",
 ]);
+
+/**
+ * The tables a query reads by name: its leading table, or the members of a leading `union`.
+ *
+ * For PRD-15's table match (A1, D14) — "the cited query reads a table the evidence item names" —
+ * which must see `union T1, T2` as reading both. Anything else (`search`, a function) reads no
+ * named table here, and a caller treats that as unchecked rather than as a mismatch.
+ */
+export function tablesRead(query: string): string[] {
+  const leading = leadingTable(query);
+  if (leading !== undefined) return [leading];
+  const union = /(?:^|;)\s*union\b([^|;]*)/i.exec(structuralText(query))?.[1];
+  if (union === undefined) return [];
+  return union
+    .split(",")
+    .map((part) => part.trim().split(/\s+/).at(-1) ?? "")
+    .filter((name) => KUSTO_IDENTIFIER.test(name) && !name.includes("="));
+}

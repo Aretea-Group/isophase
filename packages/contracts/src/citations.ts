@@ -20,14 +20,24 @@ export function withoutCitationPrefix(text: string): string {
   return text.replace(/^\[[qw][1-9]\d*\] /, "");
 }
 
-/** The ids a text cites, in order, each once: `"…[q3] and [q3], [w1]"` → `["q3", "w1"]`. */
+/**
+ * A bracket of one or more ids, `[q3]` or `[q5, q8]`.
+ *
+ * The model is shown the single form, but the contract pilot found it writing lists in one bracket
+ * — `[q5, q8]` — and reading only the single form dropped those citations silently. Both resolve.
+ */
+export const CITATION_GROUP = /\[\s*([qw][1-9]\d*(?:\s*,\s*[qw][1-9]\d*)*)\s*\]/g;
+
+/** The ids a text cites, in order, each once: `"…[q3] and [q3], [w1, q4]"` → `["q3", "w1", "q4"]`. */
 export function citationIds(text: string): string[] {
   const seen = new Set<string>();
-  for (const match of text.matchAll(CITATION_TOKEN)) seen.add(`${match[1]}${match[2]}`);
+  for (const match of text.matchAll(CITATION_GROUP)) {
+    for (const id of (match[1] ?? "").split(",")) seen.add(id.trim());
+  }
   return [...seen];
 }
 
-/** The text with its citation tokens and the space before each removed. */
+/** The text with its citations, single or grouped, and the space before each removed. */
 export function stripCitations(text: string): string {
-  return text.replaceAll(new RegExp(`\\s?${CITATION_TOKEN.source}`, "g"), "");
+  return text.replaceAll(new RegExp(`\\s?${CITATION_GROUP.source}`, "g"), "");
 }

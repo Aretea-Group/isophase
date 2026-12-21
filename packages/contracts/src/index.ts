@@ -45,7 +45,7 @@ export {
 } from "./query-egress.ts";
 export { SecurityAlert, SecuritySchema } from "./security-source.ts";
 export { SchemaColumn, SchemaResponse, SchemaTable } from "./schema.ts";
-export { KUSTO_IDENTIFIER, leadingTable } from "./kql-text.ts";
+export { KUSTO_IDENTIFIER, leadingTable, tablesRead } from "./kql-text.ts";
 export {
   classifyQueryOutcome,
   COLUMN_REPAIR_MARKER,
@@ -70,6 +70,7 @@ export {
   type Lean,
 } from "./assessment.ts";
 export {
+  CITATION_GROUP,
   CITATION_MARKER,
   CITATION_TOKEN,
   citationIds,

@@ -7,7 +7,7 @@ import type {
 import type { Scenario } from "../../apps/mock-sentinel/src/scenarios/scenarios.ts";
 import { assessmentOf, bandOf } from "../../packages/contracts/src/assessment.ts";
 import { citationIds } from "../../packages/contracts/src/citations.ts";
-import { leadingTable } from "../../packages/contracts/src/kql-text.ts";
+import { tablesRead } from "../../packages/contracts/src/kql-text.ts";
 import { type Condition, conditionOf } from "./condition.ts";
 import {
   BANDS,
@@ -122,8 +122,7 @@ export function contractOf(
       .filter((id) => id.startsWith("q"))
       .flatMap((id) => {
         const kql = kept.get(id)?.kql;
-        const table = kql === undefined ? undefined : leadingTable(kql);
-        return table === undefined ? [] : [table];
+        return kql === undefined ? [] : tablesRead(kql);
       });
     if (tables.length === 0) continue;
     tableChecked += 1;

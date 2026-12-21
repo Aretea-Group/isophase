@@ -25,7 +25,7 @@ import {
 } from "../apps/investigator/src/publish.ts";
 import { INCIDENT_COMMENT_MAX_CHARS } from "../packages/contracts/src/analyst.ts";
 import { assessmentOf, bandOf } from "../packages/contracts/src/assessment.ts";
-import { CITATION_TOKEN, stripCitations } from "../packages/contracts/src/citations.ts";
+import { CITATION_GROUP, stripCitations } from "../packages/contracts/src/citations.ts";
 import { findingsMarker } from "../packages/sentinel-client/src/publisher.ts";
 
 type Summary = z.infer<typeof InvestigationSummaryRecord>;
@@ -189,7 +189,7 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
   if (/^Impact:/m.test(body)) fail("Impact line");
 
   // No citation token, no forbidden word, and no claim about queries.
-  if (new RegExp(CITATION_TOKEN.source).test(body)) fail("citation token");
+  if (new RegExp(CITATION_GROUP.source).test(body)) fail("citation token");
   const own = rendererText(body);
   for (const word of FORBIDDEN) if (own.includes(word)) fail(`forbidden word "${word}"`);
   if (/quer/i.test(closing) || body.includes("in the run artifact")) fail("claim about queries");

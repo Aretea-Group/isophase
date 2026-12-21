@@ -6,7 +6,8 @@
  * The gate: the provider rejected no request (every result completed, none with a model error);
  * at least 95% of query steps carry a `purpose`; citations meet A1 — at least 50% of `keyEvidence`
  * items carry a resolved citation, and at least 75% of those cite a query on a table the item
- * names; and every run at or below the false-positive bound completed with a `benignBasis`.
+ * names (the cited KQL's leading table, or a `union`'s members — evidence citing only a web result
+ * counts against it, since D7 makes web pages context, never evidence); and every run at or below the false-positive bound completed with a `benignBasis`.
  *
  * Reads only the runs it is pointed at, and their traces under `<runsDir>/traces`. Writes nothing.
  */
@@ -15,6 +16,7 @@ import { join } from "node:path";
 
 import { BANDS } from "../packages/contracts/src/assessment.ts";
 import { citationIds } from "../packages/contracts/src/citations.ts";
+import { tablesRead } from "../packages/contracts/src/kql-text.ts";
 
 interface Result {
   alertId: string;
@@ -26,7 +28,7 @@ interface Result {
     benignBasis?: string;
   };
   citations?: { resolved: number; unresolved: number; unresolvedIds: string[] };
-  citedQueries?: { id: string; source?: string }[];
+  citedQueries?: { id: string; source?: string; kql?: string }[];
 }
 
 export interface Gate {
@@ -43,9 +45,12 @@ export interface Gate {
   pass: boolean;
 }
 
-/** Whether an evidence item names the table its cited query reads. */
-function namesTable(item: string, source: string | undefined): boolean {
-  return source !== undefined && source !== "" && item.toLowerCase().includes(source.toLowerCase());
+/** Whether an evidence item names a table its cited query reads (D14's table match). */
+function namesTable(item: string, kql: string | undefined): boolean {
+  if (kql === undefined) return false;
+  return tablesRead(kql).some((table) =>
+    new RegExp(`\\b${table.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(item),
+  );
 }
 
 export async function gate(runsDir: string): Promise<Gate> {
