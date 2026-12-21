@@ -22,6 +22,11 @@ from a code-and-sources review of every open item on 2026-12-12. Four findings d
   classification under the existing permission, and it maps 1:1 onto `AnalystClassification`. How
   often analysts close as Benign Positive is the evidence §5's verdict change should be judged on.
 
+**Next, set 2026-12-21** after the PRD-15 live test: **§1 case memory, the case graph and knowledge
+of the system** come next, ahead of the remaining items in step 3 and step 5's order below. The
+reasons are in §1. Alongside them, **§15** holds the entity-tagging and information-display work
+the live test left open.
+
 The order:
 
 1. **Close the live risk (1.0.x patch).** *Done in 1.0.1 (PRD-12, ADR 015); the two parallel items
@@ -79,6 +84,28 @@ previous investigations, human-confirmed outcomes. `scripts/evaluate/condition.t
 for it — the comparison key is derived from `config`, hashed whole, so a memory field becomes a
 scoreable axis with no change there. The prompt-hash provenance in
 `apps/investigator/src/provenance.ts` exists partly for the same reason.
+
+**Case graph and knowledge of the system.** *Next, 2026-12-21.* Each investigation today starts
+from zero: it does not know that `mirage` was investigated an hour ago, who owns `pocaas-prod-01`,
+or what normal looks like for this tenant. Three layers, in build order:
+
+* **Case memory.** Past investigations stay searchable by alert and entity: what was asked, what
+  the call was, and what an analyst later confirmed (the read-back below). The input is what PRD-15
+  already records: entities with their role (§12 A6), cited queries and the call.
+* **Case graph.** Entities linked across cases: the accounts, hosts, addresses and apps that keep
+  recurring, the roles they played, and the cases they share. This gives investigations a way into
+  §8's correlation without grouping alerts up front. Two alerts touching the same affected host
+  within a window are a lead, not a verdict.
+* **Knowledge of the system.** Durable facts about the tenant that do not come from one alert:
+  asset owners and criticality, service accounts and their expected behaviour, maintenance windows,
+  known-benign patterns. These are curated and reviewable, never inferred silently. This is what
+  "Still open (asset-owner): …" questions should eventually be answered from.
+
+The constraints below still apply. Memory is a persistent prompt-injection channel, and §4 is now
+done (PRD-12). It lifts two `AGENTS.md` §2 non-goals, so it needs an ADR. It must be proven worth
+having through the condition key, with and without memory on the same scenarios, before it runs by
+default. The first PRD should settle where the graph lives. Files beside `runs/` keep Track A's
+no-Docker promise; a database waits for a question files cannot answer (as for run analytics).
 
 **Human feedback.** The analyst's final verdict and corrections, fed into case memory and into
 evaluation. This is the input side of the above and has no value without it — which is why PRD-10
@@ -580,3 +607,36 @@ The adapter is L: MySQL/CSV to Kusto, a separate Kusto database so the Training 
 and alert set stay untouched, download-and-hash rather than vendoring, and new needles in the
 ground-truth isolation test. A Q&A-only pilot using the dataset's own questions avoids the first two
 blockers, but it is not the correlation test this section describes.
+
+### 15. Entity Tagging and Information Display
+
+Two threads the PRD-15 live test (2026-12-21) opened and did not close.
+
+**Entity tagging.** PRD-15 §12 A6 took the verdict out of entity labels: a first-line triage gives
+each entity a role (`affected`, `source`, `involved`, `unknown`) and claims no compromise. That is
+the floor, not the end. Stronger tags, such as *compromised*, *attacker infrastructure* or *known
+benign service account*, are judgements someone has to earn. Open questions for a PRD:
+
+* **Who may set a stronger tag.** An analyst confirming it, a second-tier reviewer agent (the
+  research note in `research-soc-operating-model.md`), or §1's read-back from Defender. Not the
+  first-pass agent on its own.
+* **What a tag must carry.** At least one cited query that shows it, the confidence of the call it
+  sits under, and who set it, so a reader of the comment can tell a fact from an inference.
+* **Where tags live.** On the case, in §1's case graph so the next investigation sees them, and
+  possibly as Defender incident tags. That last one is a write to Defender beyond the additive
+  comment, which PRD-10 §3 fences and an ADR would have to reopen.
+
+**Information display.** The console is readable at full width, but on a small terminal the Case tab
+is still a lot of text. PRD-15's follow-ups (PR #99) added a light palette, colour only for the
+call and failures, hid the duplicate pane [3] and fixed the narrow layouts. Still open:
+
+* **Density on small screens.** Pick what the first screen at about 30 rows must show, with the
+  rest one key away, rather than shrinking everything. The Case block's labels, Looked at and Would
+  flip are the candidates to collapse.
+* **Display caps belong to the view.** The tight length caps that exist only so text fits the Case
+  tab (`wouldFlip[].expect` ≤36, `openQuestion.ask` ≤85) cause most of PRD-15's extra submit
+  rejections (§6 of the PRD: 6.0 a run against 1.3). Loosen them in the contract and clamp in the
+  view, then re-run the harm check (it also covers A6, which has not been re-measured).
+* **Empty sections.** Would flip and Still open are often empty on real runs (0.7 items a draw,
+  and no open question on any of the 8 inconclusive draws). Decide whether that is a prompt problem
+  or a display one: hide a section with nothing to say, or ask the agent harder.
