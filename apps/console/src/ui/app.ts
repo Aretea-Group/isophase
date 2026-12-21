@@ -442,6 +442,14 @@ interface State {
   invSelected: number;
   /** The line each step starts on, for scrolling the selection into view. */
   invStepLine: number[];
+  /**
+   * Whether the selection follows a live run's newest step (PRD-15 D2).
+   *
+   * Its own flag rather than "is the newest selected?" read off the last frame: that frame's step
+   * list is stale by the time a new step arrives, so a jump with `g` read as "at the newest" and was
+   * carried straight back to the bottom.
+   */
+  invFollow: boolean;
   detailOpen: boolean;
   /** The alert under investigation, from the artifact and enriched from the transcript. */
   alertFacts?: AlertFacts;
@@ -641,6 +649,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     invSteps: [],
     invSelected: -1,
     invStepLine: [],
+    invFollow: true,
     detailOpen: false,
     transcriptBlocks: [],
     transcriptSelected: 0,
@@ -947,6 +956,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       state.caseDetail = false;
       state.caseExpanded = new Set();
       state.invSelected = -1;
+      state.invFollow = true;
       state.detailOpen = false;
     }
     state.alertFacts = alertFactsFromResult(result);
@@ -1515,8 +1525,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     // run's new steps move the selection to the newest; any other selection stays put.
     const steps = state.index.toolCalls;
     const newest = steps.length - 1;
-    const following = state.invSelected === -1 || state.invSelected >= state.invSteps.length - 1;
-    if (!state.index.complete && following) state.invSelected = newest;
+    if (!state.index.complete && state.invFollow) state.invSelected = newest;
     else if (state.invSelected === -1) state.invSelected = 0;
     state.invSelected = Math.min(state.invSelected, Math.max(0, newest));
     const view = toInvestigationView({
@@ -1938,6 +1947,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       if (at === -1) continue;
       state.tab = "investigation";
       state.invSelected = at;
+      state.invFollow = false;
       state.detailOpen = false;
       state.caseDetail = false;
       render();
@@ -1997,6 +2007,8 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
           Math.max(0, state.invSelected + delta),
           Math.max(0, state.invSteps.length - 1),
         );
+        // Following resumes only when the analyst comes back to the newest step.
+        state.invFollow = state.invSelected === state.invSteps.length - 1;
       } else {
         mainScroll.scrollBy(delta * 2);
       }

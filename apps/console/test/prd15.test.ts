@@ -852,3 +852,196 @@ when("PRD-15 AC21 — Looked at, from a trace", () => {
     }
   });
 });
+
+const kql = (at: string, to: string, where: string): string =>
+  `SecurityEvent | where TimeGenerated between (datetime(${at}) .. datetime(${to})) | where ${where}`;
+
+/** A Phase-3 run: every new field, an attacker-controlled entity, and its cited queries (AC13). */
+function phase3Run(runId: string, alertId: string): Record<string, unknown> {
+  return {
+    runId,
+    status: "completed",
+    results: [
+      {
+        alertId,
+        alertTitle: "Phase-3 alert",
+        status: "completed",
+        alert: {
+          severity: "High",
+          startTimeUtc: "2026-12-11T23:01:43Z",
+          tactics: ["Impact"],
+          techniques: ["T1486"],
+        },
+        summary: {
+          tpPercent: 20,
+          fpPercent: 80,
+          benignBasis: "authorised-activity",
+          fpReason: "The maintenance window covered the change [q1] and a later check [q9].",
+          tpReason: "A shadow-copy deletion on a domain controller is a ransomware step.",
+          whatHappened: "jliu ran vssadmin during a scheduled maintenance window.",
+          keyEvidence: [
+            "SecurityEvent: no srv-dc01 logons around the alert [q2]",
+            "ChangeLog: ticket CHG-42 [q3]",
+          ],
+          researchDone: ["Listed srv-dc01's Falcon detections [q4]"],
+          wouldFlip: [
+            { expect: "a second host with the same command", status: "not-seen", cite: "q4" },
+            { expect: "jliu sign-in from 188.21.237.101", status: "not-checked" },
+          ],
+          openQuestion: { ask: "Was the maintenance window approved?", who: "admin" },
+          entities: [
+            { value: "198.51.100.42", kind: "ip", state: "attacker-controlled" },
+            { value: "srv-dc01", kind: "host", state: "compromised" },
+            { value: "jliu", kind: "account", state: "clean" },
+          ],
+        },
+        citations: { resolved: 5, unresolved: 0, unresolvedIds: [] },
+        citedQueries: [
+          {
+            id: "q1",
+            source: "ChangeLog",
+            purpose: "the change window for srv-dc01",
+            kql: kql("2026-12-11T22:00:00Z", "2026-12-12T00:00:00Z", 'Computer =~ "srv-dc01"'),
+            outcome: "ok",
+          },
+          {
+            id: "q2",
+            source: "SecurityEvent",
+            purpose: "logons on srv-dc01 near the alert",
+            kql: kql("2026-12-11T22:45:00Z", "2026-12-12T01:00:00Z", 'Computer =~ "srv-dc01"'),
+            outcome: "zero_rows",
+          },
+          {
+            id: "q3",
+            source: "ChangeLog",
+            purpose: "the change ticket",
+            kql: kql("2026-12-11T00:00:00Z", "2026-12-12T00:00:00Z", 'Ticket == "CHG-42"'),
+            outcome: "ok",
+          },
+          {
+            id: "q4",
+            source: "CrowdStrikeDetections",
+            purpose: "srv-dc01's detections",
+            kql: kql("2026-12-11T00:00:00Z", "2026-12-13T00:00:00Z", 'Host =~ "srv-dc01"'),
+            outcome: "ok",
+          },
+        ],
+      },
+    ],
+  };
+}
+
+when("PRD-15 AC13 — a Phase-3 run on the Case tab", () => {
+  test("Given a Phase-3 run at 20% with every new field and citedQueries but no trace, When the Case tab renders, Then it shows the BP label, the entities by state, Would flip, the open question, typed absence, `uncited`, cited-only Looked at, the cited-query detail, `not kept`, and `g` does nothing", async () => {
+    const root = await mkdtemp(join(tmpdir(), "prd15-ac13-"));
+    const runId = "01a2f333-0000-7000-8000-0000000000dd";
+    const alertId = "cccccccc-3333-3333-3333-333333333333";
+    try {
+      await Bun.write(
+        join(root, "runs", `${runId}.json`),
+        JSON.stringify(phase3Run(runId, alertId)),
+      );
+      const ui = await mount(join(root, "runs"), join(root, "traces"));
+      try {
+        const rows = body(ui.frame());
+        const row = (needle: string): string => rows.find((text) => text.includes(needle)) ?? "";
+        expect(row("AGENT SAYS")).toContain("Benign positive — authorised activity");
+        // Compromised first, then attacker-controlled; the attacker's address is never under it.
+        expect(row("ENTITIES")).toMatch(
+          /srv-dc01 COMPROMISED · 198\.51\.100\.42 attacker-controlled/,
+        );
+        expect(row("WOULD FLIP")).toMatch(/a second host with the same command\s+not seen q4 ▸$/);
+        expect(rows.join("\n")).toMatch(/jliu sign-in from 188\.21\.237\.101\s+not checked/);
+        expect(row("STILL OPEN")).toContain("admin: Was the maintenance window approved?");
+        // Typed absence from citedQueries[].outcome and the digest of its KQL.
+        expect(rows.join("\n")).toMatch(/q2 empty · 22:45–01:00\s+▸/);
+        // `uncited` sits in the link column of Against's last line.
+        expect(rows[rows.findIndex((text) => text.includes("AGAINST")) + 1]).toMatch(/uncited$/);
+        expect(row("LOOKED AT")).toMatch(/LOOKED AT\s+cited only: /);
+        expect(rows.join("\n")).not.toContain("not queried");
+        // The 9th cited query, resolved but beyond the 8 kept.
+        expect(rows.join("\n")).toContain("q9 not kept");
+
+        // ⏎ on Why: the full text, then each cited query's purpose and KQL.
+        await ui.press("4", "down", "down", "down", "enter");
+        const why = body(ui.frame()).join(" ").replaceAll(/\s+/g, " ");
+        expect(why).toContain("The maintenance window covered the change and a later check.");
+        expect(why).toContain("asked: the change window for srv-dc01");
+        expect(why).toContain('Computer =~ "srv-dc01"');
+        expect(why).toContain("q9 not kept");
+        await ui.press("escape");
+
+        // ⏎ on the first Found item and on the Did row.
+        await ui.press("down", "down", "down", "down", "enter");
+        const found = body(ui.frame()).join(" ").replaceAll(/\s+/g, " ");
+        expect(found).toContain("FOUND · item 1 of 2");
+        expect(found).toContain("asked: logons on srv-dc01 near the alert");
+        await ui.press("escape");
+        await ui.press("down", "down", "enter");
+        const did = body(ui.frame()).join(" ").replaceAll(/\s+/g, " ");
+        expect(did).toContain("DID · item 1 of 1");
+        expect(did).toContain("asked: srv-dc01's detections");
+        await ui.press("escape");
+
+        // No trace: `g` stays on the Case tab.
+        await ui.press("g");
+        expect(ui.frame()).toContain("CASE  ·  investigation");
+      } finally {
+        ui.stop();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("Given the same run with a trace, When `g` is pressed on a citing row, Then Investigation opens with the first cited step selected and marked ●", async () => {
+    const root = await mkdtemp(join(tmpdir(), "prd15-ac13g-"));
+    const runId = "01a2f444-0000-7000-8000-0000000000ee";
+    const alertId = "cccccccc-4444-4444-4444-444444444444";
+    try {
+      const run = phase3Run(runId, alertId);
+      await Bun.write(join(root, "runs", `${runId}.json`), JSON.stringify(run));
+      const cited = (
+        run["results"] as {
+          citedQueries: { id: string; kql: string; purpose: string; outcome: string }[];
+        }[]
+      )[0]!.citedQueries;
+      const events: Record<string, unknown>[] = [{ type: "agent_start" }, { type: "turn_start" }];
+      for (const [n, entry] of cited.entries()) {
+        const id = `call-${n + 1}`;
+        events.push(
+          {
+            type: "tool_execution_start",
+            toolCallId: id,
+            toolName: "query_security_data",
+            args: { query: entry.kql, purpose: entry.purpose },
+          },
+          {
+            type: "tool_execution_end",
+            toolCallId: id,
+            toolName: "query_security_data",
+            isError: false,
+            result: {
+              content: [{ type: "text", text: `[${entry.id}] {"tables":[{"rows":[[1]]}]}` }],
+            },
+          },
+          { type: "query_step", toolCallId: id, outcome: entry.outcome, citationId: entry.id },
+        );
+      }
+      await Bun.write(join(root, "traces", `${runId}-${alertId}.jsonl`), events.map(line).join(""));
+      const ui = await mount(join(root, "runs"), join(root, "traces"));
+      try {
+        // Alert, Entities, Looked at, Why — Why cites q1 first.
+        await ui.press("4", "down", "down", "down", "g");
+        const frame = ui.frame();
+        expect(frame).toContain("case  ·  INVESTIGATION  ·  raw");
+        // The first step the Why row cites, selected and marked ● (the run has submitted).
+        expect(frame).toMatch(/▶ 1 {2}q1 .*●/);
+      } finally {
+        ui.stop();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
