@@ -347,6 +347,24 @@ describe("evaluate — analyst context is an axis", () => {
 });
 
 describe("evaluate — the condition key", () => {
+  test("a run whose only draw failed stays in its arm's condition, by the recorded submission hash", async () => {
+    // The PRD-15 harm check's arm B: 40 completed draws and 2 failed ones read as two conditions.
+    const draws = [{ alertId: truePositive.startingAlertId, tpPercent: 80 }];
+    const failed = [{ alertId: truePositive.startingAlertId, status: "failed" as const }];
+    const corpus = await withCorpus([
+      { runId: "ok", promptHash: "pppppppppppp", draws },
+      { runId: "died", promptHash: "pppppppppppp", draws: failed },
+    ]);
+    try {
+      const report = await evaluate(corpus.runsDir);
+      expect(report.code).toBe(0);
+      expect(report.out).not.toContain("sub=?");
+      expect(report.out).toMatch(/draws 2\b/);
+    } finally {
+      await rm(corpus.dir, { recursive: true, force: true });
+    }
+  });
+
   test("an absent field is a value and never merges with a recorded one", () => {
     const withThinking = conditionOf(JSON.parse(artifact({ runId: "a", thinkingLevel: "medium" })));
     // A pre-PRD-3 artifact: no `config` at all, which is how the fabricated `medium` of D12 hid.

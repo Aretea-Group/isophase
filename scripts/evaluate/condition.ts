@@ -120,6 +120,24 @@ export function submissionShape(run: InvestigationRun): string {
 }
 
 /**
+ * The shape each recorded `submissionHash` shows on the runs that carry a summary.
+ *
+ * A run whose only result failed has no summary to infer its shape from, and reading `?` there
+ * split a one-condition arm in two — taking its failed draws, which are scored at the base rate,
+ * out of the cell they belong to. The recorded hash fixes the shape, so such a run borrows it from
+ * a run that shares the hash. A hash no run with a summary carries stays `?`.
+ */
+export function submissionShapes(runs: readonly InvestigationRun[]): Map<string, string> {
+  const shapes = new Map<string, string>();
+  for (const run of runs) {
+    const hash = run.provenance?.submissionHash;
+    const shape = submissionShape(run);
+    if (hash !== undefined && shape !== UNKNOWN && !shapes.has(hash)) shapes.set(hash, shape);
+  }
+  return shapes;
+}
+
+/**
  * A **named projection** of the provenance block — the one deliberate exception to hashing whole
  * objects (PRD-6 §6.1).
  *
@@ -149,7 +167,10 @@ function provenanceKey(run: InvestigationRun): unknown {
  * level renders `think=?`, and `?` never merges with `medium`. Treating absence as "probably the
  * default" is how the fabricated `medium` of **D12** stayed invisible.
  */
-export function conditionOf(run: InvestigationRun): Condition {
+export function conditionOf(
+  run: InvestigationRun,
+  shapes: ReadonlyMap<string, string> = new Map(),
+): Condition {
   const config = run.config;
   const provenance = run.provenance;
 
@@ -191,7 +212,10 @@ export function conditionOf(run: InvestigationRun): Condition {
           : config.schemaPruneAfter === undefined
             ? "on"
             : `on/${config.schemaPruneAfter}`,
-    submission: submissionShape(run),
+    submission:
+      submissionShape(run) === UNKNOWN && provenance?.submissionHash !== undefined
+        ? (shapes.get(provenance.submissionHash) ?? UNKNOWN)
+        : submissionShape(run),
     promptHash: provenance?.promptHash ?? UNKNOWN,
     submissionHash: provenance?.submissionHash ?? UNKNOWN,
     piVersion: provenance?.piVersion ?? UNKNOWN,

@@ -8,7 +8,7 @@ import type { Scenario } from "../../apps/mock-sentinel/src/scenarios/scenarios.
 import { assessmentOf, bandOf } from "../../packages/contracts/src/assessment.ts";
 import { citationIds } from "../../packages/contracts/src/citations.ts";
 import { tablesRead } from "../../packages/contracts/src/kql-text.ts";
-import { type Condition, conditionOf } from "./condition.ts";
+import { type Condition, conditionOf, submissionShapes } from "./condition.ts";
 import {
   BANDS,
   bandOk,
@@ -420,8 +420,9 @@ export function buildReport(input: BuildInput): BuiltReport {
   const runLevelFailures = new Map<string, { runId: string; errorName: string }[]>();
   const coverageFailedByCell = new Map<string, number>();
 
+  const shapes = submissionShapes(runs);
   for (const run of runs) {
-    const condition = conditionOf(run);
+    const condition = conditionOf(run, shapes);
     conditionsById.set(condition.id, condition);
     runsByCondition.set(condition.id, [...(runsByCondition.get(condition.id) ?? []), run.runId]);
 
