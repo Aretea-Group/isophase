@@ -160,13 +160,22 @@ function confirmVerb(kind: ComposeKind): string {
 }
 
 /**
- * Rows of the model list shown at once.
+ * Rows of the model list shown at once, when the terminal has room for them.
  *
  * The list is windowed rather than complete because the overlay floats over `[4]` and must not
- * grow past it. Eight is enough to read the shape of the catalogue without the confirm strip
- * leaving the box on a short terminal.
+ * grow past it. Eight is enough to read the shape of the catalogue.
  */
 const MODEL_LIST_HEIGHT = 8;
+
+/**
+ * The fewest rows the list shrinks to when the overlay does not fit the terminal.
+ *
+ * A fixed eight overflowed the box on a short terminal: the box clips at its border, the cursor
+ * walked down past the clip, and the visible rows never moved — `↓` looked dead. The window now
+ * shrinks to the room left (`render`), so the cursor stays on screen; three keeps a row of context
+ * on either side of it.
+ */
+const MODEL_LIST_MIN = 3;
 
 /** Public contract for the two terminal inputs that perform compose traversal. */
 export const COMPOSE_TAB_STOP_PROPAGATION_EXCEPTIONS = ["tab", "shift+tab"] as const;
@@ -573,6 +582,8 @@ interface ComposeState {
   modelFilter: string;
   /** Window offset for the model list, carried so it does not re-centre under the cursor. */
   modelOffset: number;
+  /** Rows the list window has at this terminal height. `render` sets it; `↑`/`↓` scroll by it. */
+  modelRows: number;
   /** Confirm defaults to Cancel: a modal dismissed by a held key is theatre (PRD-5 §12.4). */
   confirm: boolean;
   runId?: string;
@@ -1217,9 +1228,18 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     composeBox.visible = composing;
     if (composing && state.compose !== undefined) {
       const overlayWidth = Math.max(20, boxWidth - 8);
-      const lines = composeLines(state.compose, overlayWidth);
+      const boxHeight = Math.max(6, renderer.height - 6);
+      // Laid out at full list height, then again with the list shrunk by the overflow, so the box
+      // never clips the row the cursor is on (`MODEL_LIST_MIN`).
+      state.compose.modelRows = MODEL_LIST_HEIGHT;
+      let lines = composeLines(state.compose, overlayWidth);
+      const overflow = lines.length + 2 - boxHeight;
+      if (overflow > 0 && state.compose.field === MODEL_FIELD) {
+        state.compose.modelRows = Math.max(MODEL_LIST_MIN, MODEL_LIST_HEIGHT - overflow);
+        lines = composeLines(state.compose, overlayWidth);
+      }
       composeText.content = styled(lines);
-      composeBox.height = Math.min(Math.max(6, lines.length + 2), Math.max(6, renderer.height - 6));
+      composeBox.height = Math.min(Math.max(6, lines.length + 2), boxHeight);
       composeBox.title = truncate(composeTitle(state.compose), Math.max(8, overlayWidth - 4));
     }
 
@@ -1740,6 +1760,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       ...(seed === undefined ? {} : { model: seed }),
       modelFilter: "",
       modelOffset: 0,
+      modelRows: MODEL_LIST_HEIGHT,
       confirm: false,
     };
     render();
@@ -1788,7 +1809,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
         compose.modelOffset,
         modelCursor(compose),
         filteredModels(compose).length,
-        MODEL_LIST_HEIGHT,
+        compose.modelRows,
       );
     }
     render();
@@ -1819,7 +1840,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
         compose.modelOffset,
         modelCursor(compose),
         list.length,
-        MODEL_LIST_HEIGHT,
+        compose.modelRows,
       );
     }
     render();
@@ -2083,7 +2104,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
               compose.modelOffset,
               next,
               list.length,
-              MODEL_LIST_HEIGHT,
+              compose.modelRows,
             );
             render();
           }
@@ -2461,7 +2482,9 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     }
 
     const cursor = modelCursor(compose);
-    const offset = scrollOffset(compose.modelOffset, cursor, list.length, MODEL_LIST_HEIGHT);
+    const offset = scrollOffset(compose.modelOffset, cursor, list.length, compose.modelRows);
+    // Kept, so the next `↑`/`↓` scrolls from the window on screen rather than the full-height one.
+    compose.modelOffset = offset;
     const rows: Line[] = list.map((model, at) => [
       { text: "              " },
       { text: at === cursor ? "▸ " : "  ", tone: "accent" as const },
@@ -2471,8 +2494,8 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       },
     ]);
 
-    const shown = windowed(rows, offset, MODEL_LIST_HEIGHT);
-    const more = list.length > MODEL_LIST_HEIGHT || compose.modelFilter.trim() !== "";
+    const shown = windowed(rows, offset, compose.modelRows);
+    const more = list.length > compose.modelRows || compose.modelFilter.trim() !== "";
     return more
       ? [
           ...shown,
