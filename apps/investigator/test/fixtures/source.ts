@@ -165,3 +165,56 @@ export function createFixtureSourceBundle(options: { queryError?: string } = {})
   const source = new FixtureSecuritySource(options.queryError);
   return { source, bundle: testSourceBundle(source) };
 }
+
+/**
+ * A FixtureQL source that evaluates its queries over in-memory rows, rather than answering every
+ * query with one canned result (PRD-15 AC6).
+ *
+ * The grammar is the guidance's, `MATCH <table> WHERE <column> = <literal> RETURN <columns>`, plus
+ * one trailing aggregate stage, `| count`, which counts the matched rows and returns one `[n]` row
+ * even when nothing matched — the shape an aggregate without `by` has in KQL, and the one the
+ * shared classifier reads as `zero_rows` (`@soc/contracts`, PRD-13 D18). An unknown table or column
+ * is rejected with the engine's own message, never repaired. Nothing here branches on a specific
+ * query string: a query either parses and runs, or it does not.
+ */
+export class EvaluatingFixtureSource extends FixtureSecuritySource {
+  readonly #rows: readonly (readonly [string, string, boolean, string])[] = [
+    ["2026-08-23T11:58:00.000Z", "casey.admin", false, "console_login"],
+    ["2026-08-23T11:59:30.000Z", "casey.admin", false, "role_assignment"],
+  ];
+
+  override async query(query: string) {
+    this.queries.push(query);
+    const match =
+      /^MATCH\s+(\w+)\s+WHERE\s+(\w+)\s*=\s*"([^"]*)"\s+RETURN\s+([\w\s,]+?)(\s*\|\s*count)?\s*$/.exec(
+        query.trim(),
+      );
+    if (match === null) throw new Error("FixtureQL FQ1001: could not parse the query.");
+    const [, table = "", column = "", literal = "", returned = "", count] = match;
+    const schema = FIXTURE_SCHEMA.tables.find((candidate) => candidate.name === table);
+    if (schema === undefined) throw new Error(`FixtureQL FQ1003: unknown table '${table}'.`);
+    const names = schema.columns.map((candidate) => candidate.name);
+    const projected = returned.split(",").map((name) => name.trim());
+    for (const name of [column, ...projected]) {
+      if (!names.includes(name)) {
+        throw new Error(
+          `FixtureQL FQ1002: unknown column '${name}'; available columns: ${names.join(", ")}.`,
+        );
+      }
+    }
+    const at = names.indexOf(column);
+    const matched = this.#rows.filter((row) => String(row[at]) === literal);
+    const rows: unknown[][] =
+      count === undefined
+        ? matched.map((row) => projected.map((name) => row[names.indexOf(name)]))
+        : [[matched.length]];
+    const columns =
+      count === undefined
+        ? projected.map((name) => schema.columns[names.indexOf(name)])
+        : [{ name: "count", type: "long" }];
+    return QueryResponse.parse({
+      tables: [{ name: "matches", columns, rows }],
+      truncation: { truncated: false, returnedRows: rows.length, maxRows: 50 },
+    });
+  }
+}

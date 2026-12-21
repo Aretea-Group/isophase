@@ -7,6 +7,12 @@ import {
 } from "@earendil-works/pi-agent-core";
 import { getCurrentSystemMessage, type Api, type Model } from "@earendil-works/pi-ai";
 import type { SecurityAlert } from "@soc/contracts";
+import {
+  classifyQueryOutcome,
+  emptyOutcomeCounts,
+  queryArgument,
+  type QueryOutcomeClass,
+} from "@soc/contracts";
 
 import type { WebSearchClient } from "./clients/brave.ts";
 import type { WebFetchClient } from "./clients/fetch.ts";
@@ -26,19 +32,28 @@ import {
   InvestigationTimeoutError,
 } from "./errors.ts";
 import { SUBMISSION_DEADLINE_REMINDER, SUBMISSION_FOLLOW_UP } from "./instructions.ts";
-import {
-  classifyQueryOutcome,
-  emptyOutcomeCounts,
-  queryArgument,
-  type QueryOutcomeClass,
-} from "@soc/contracts";
 import { skillSectionName } from "./skills.ts";
 import type { SecuritySourceSet } from "./source-profile.ts";
 import { createInvestigationTools, INVESTIGATION_TOOL_NAMES } from "./tools/index.ts";
 import { QUERY_SECURITY_DATA } from "./tools/query-security-data.ts";
 
+/**
+ * One `query_security_data` call's outcome class, as the harness classified it (PRD-15 D4).
+ *
+ * Emitted for every query call when it ends — successes, engine errors and argument-validation
+ * failures alike. A thrown tool reaches Pi as `details: {}`, so the class cannot ride on the tool
+ * result; the console reads it from here instead of re-deriving it. Harness-owned and
+ * model-invisible like `schema_coverage`: it goes to the event sink only, never into the model's
+ * context, so no hash moves. `citationId` joins it in Phase 2 (D11).
+ */
+export interface QueryStepEvent {
+  type: "query_step";
+  toolCallId: string;
+  outcome: QueryOutcomeClass;
+}
+
 /** What an investigation's event sink receives: Pi's events, plus the harness's own (PRD-13 §7). */
-export type HarnessEvent = AgentEvent | SchemaCoverageEvent;
+export type HarnessEvent = AgentEvent | SchemaCoverageEvent | QueryStepEvent;
 
 export interface InvestigateOptions {
   /**
@@ -383,6 +398,7 @@ export class InvestigationHarness {
       });
       pendingQueries.delete(event.toolCallId);
       queryOutcomes[outcome] += 1;
+      options.onEvent?.({ type: "query_step", toolCallId: event.toolCallId, outcome });
     });
 
     // Pi drains a follow-up only when the model would otherwise stop. A valid submission stops the
