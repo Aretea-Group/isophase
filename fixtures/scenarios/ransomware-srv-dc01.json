@@ -12,6 +12,9 @@
     "jliu",
     "win11a"
   ],
+  "compromisedEntities": [
+    "srv-dc01"
+  ],
   "discriminatingEvidence": [
     {
       "question": "What command ran?",

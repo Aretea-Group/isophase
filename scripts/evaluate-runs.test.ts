@@ -31,6 +31,9 @@ interface DrawSpec {
   tpPercent?: number;
   status?: "completed" | "failed";
   errorName?: string;
+  /** PRD-15 fields merged into the summary (D8) and into the result (D11). */
+  summaryExtra?: Record<string, unknown>;
+  resultExtra?: Record<string, unknown>;
 }
 
 interface RunSpec {
@@ -77,7 +80,9 @@ function result(draw: DrawSpec, at: string): Record<string, unknown> {
             whatHappened: "synthetic",
             keyEvidence: ["synthetic"],
             researchDone: ["synthetic"],
+            ...draw.summaryExtra,
           },
+          ...draw.resultExtra,
         };
   return {
     alertId: draw.alertId,
@@ -703,5 +708,161 @@ describe("evaluate — the legend", () => {
     // The prompt axis is the one steering and case memory both arrive on (PRD-6 §6.6).
     expect(a.id).not.toBe(b.id);
     expect(a.fields.promptHash).toBe("111111111111");
+  });
+});
+
+function byId(id: string): (typeof scenarios)[number] {
+  const found = scenarios.find((scenario) => scenario.id === id);
+  if (found === undefined) throw new Error(`no scenario ${id}`);
+  return found;
+}
+
+/** A result's PRD-15 `citations` block: `resolved` tokens, and the ids that did not resolve. */
+function cites(unresolvedIds: string[], resolved: number): Record<string, unknown> {
+  return { citations: { resolved, unresolved: unresolvedIds.length, unresolvedIds } };
+}
+
+/**
+ * PRD-15 AC15 — `evaluate` reports the contract (D14) and scores exactly as it did.
+ *
+ * The stored corpus predates Phase 2, so the contract figures are proven on a synthetic corpus that
+ * carries them; the same corpus with every PRD-15 field stripped is the "pre-PRD" run set, and the
+ * two reports must agree line for line once the contract lines are set aside.
+ */
+describe("PRD-15 AC15 — Given the stored runs and scenarios with compromisedEntities, When bun run evaluate runs, Then", () => {
+  const bob = byId("aws-bob-jones-readonly");
+  const sunburst = byId("sunburst-domain-inconclusive");
+  const takeover = byId("mirage-account-takeover");
+
+  const BOB: DrawSpec = {
+    alertId: bob.startingAlertId,
+    tpPercent: 15,
+    summaryExtra: {
+      fpReason: "Every session was MFA-authenticated [q1].",
+      keyEvidence: ["AWSCloudTrail: bob.jones sessions all MFA [q1].", "A vendor page [w1]."],
+      benignBasis: "authorised-activity",
+      entities: [
+        { value: "mirage", kind: "account", state: "compromised" },
+        { value: "203.0.113.77", kind: "ip", state: "attacker-controlled" },
+        { value: "bob.jones", kind: "account", state: "clean" },
+      ],
+      wouldFlip: [
+        { expect: "a non-MFA bob.jones session", status: "not-seen", cite: "q1" },
+        { expect: "a write call by bob.jones", status: "not-checked" },
+      ],
+    },
+    resultExtra: {
+      ...cites([], 2),
+      citedQueries: [
+        {
+          id: "q1",
+          kql: "AWSCloudTrail | where UserIdentityUserName == 'bob.jones'",
+          outcome: "ok",
+        },
+        { id: "w1", query: "aws console sign-in" },
+      ],
+    },
+  };
+  const SUNBURST: DrawSpec = {
+    alertId: sunburst.startingAlertId,
+    tpPercent: 50,
+    summaryExtra: {
+      tpReason: "A known C2 domain resolved [q4].",
+      fpReason: "Nothing followed it.",
+      keyEvidence: ["DnsEvents: one resolution [q2]."],
+      openQuestion: { ask: "Did the host install SolarWinds Orion?", who: "asset-owner" },
+      wouldFlip: [{ expect: "a beacon from the host", status: "not-seen", cite: "q4" }],
+    },
+    resultExtra: {
+      ...cites(["q4"], 1),
+      citedQueries: [{ id: "q2", kql: "DnsEvents | where Name == 'avsvmcloud.com'" }],
+    },
+  };
+  const TAKEOVER: DrawSpec = {
+    alertId: takeover.startingAlertId,
+    tpPercent: 95,
+    summaryExtra: {
+      tpReason: "Privilege grant then MFA removal [q1].",
+      entities: [{ value: "evil-victim@nowhere.example", kind: "account", state: "compromised" }],
+    },
+    resultExtra: cites([], 1),
+  };
+  const contractRun: RunSpec = { runId: "contract-1", draws: [BOB, SUNBURST, TAKEOVER] };
+  const bobRun: RunSpec = { runId: "contract-bob", draws: [BOB] };
+  const strip = (spec: RunSpec): RunSpec => ({
+    ...spec,
+    draws: (spec.draws ?? []).map(({ alertId, tpPercent }) => ({ alertId, tpPercent })),
+  });
+  const trace = [
+    JSON.stringify({ type: "tool_execution_end", toolName: "submit_investigation", isError: true }),
+    JSON.stringify({
+      type: "tool_execution_end",
+      toolName: "submit_investigation",
+      isError: false,
+    }),
+  ].join("\n");
+  const CONTRACT_LINE = /^(contract {2}| {10}(compromise|wouldFlip|benignBasis) )/;
+
+  test("it prints citation resolution, table match, wrong and missed compromise, open-question presence, the benignBasis split by scenario truth, the wouldFlip counts and the uncited-Why share", async () => {
+    const corpus = await withCorpus([contractRun], [], {
+      [`traces/contract-1-${bob.startingAlertId}.jsonl`]: trace,
+    });
+    try {
+      const { out, code } = await evaluate(corpus.runsDir);
+      expect(code).toBe(0);
+      // 4 of 5 tokens resolve; 3 of 4 evidence items cite (the takeover's one does not); both
+      // items citing a kept query name its table; the sunburst Why cites only the unresolved q4.
+      expect(out).toContain(
+        "contract  3 draws · citations 4/5 resolved · evidence cited 3/4 · table match 2/2 · Why uncited 1/3",
+      );
+      // evil-victim is in no scenario's list; mirage@pkwork, the takeover's own victim, was missed.
+      expect(out).toContain(
+        "          compromise wrong 1 (1 draws) · missed 1/1 · open question 1/1 on inconclusive",
+      );
+      expect(out).toContain(
+        "          wouldFlip 1.0/draw · not-checked 1/3 · not-seen without a resolved cite 1/2 · submit rejections 1.00/run (1 traced)",
+      );
+      expect(out).toContain(
+        "          benignBasis at <=40 by truth  malicious: — · benign: authorised-activity 1 · inconclusive: —",
+      );
+    } finally {
+      await rm(corpus.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a bob.jones run marking mirage compromised and 203.0.113.77 attacker-controlled shows no wrong compromise", async () => {
+    const corpus = await withCorpus([bobRun]);
+    try {
+      const { out } = await evaluate(corpus.runsDir, ["--run", "contract-bob"]);
+      expect(out).toContain(bob.id);
+      expect(out).toContain("          compromise wrong 0 (0 draws) · missed — ·");
+    } finally {
+      await rm(corpus.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("every verdict and impact score is identical to the pre-PRD output", async () => {
+    const withContract = await withCorpus([contractRun, bobRun]);
+    const prePrd = await withCorpus([strip(contractRun), strip(bobRun)]);
+    try {
+      const after = await evaluate(withContract.runsDir);
+      const before = await evaluate(prePrd.runsDir);
+      const scored = (out: string) =>
+        out
+          .split("\n")
+          .filter((line) => !CONTRACT_LINE.test(line))
+          .map((line) => line.replaceAll(withContract.runsDir, "<runs>"))
+          .join("\n");
+      expect(scored(after.out)).toBe(
+        scored(before.out.replaceAll(prePrd.runsDir, withContract.runsDir)),
+      );
+      // The comparison is not vacuous: each scenario's row is in both, and only the contract moved.
+      for (const id of [bob.id, sunburst.id, takeover.id]) expect(scored(after.out)).toContain(id);
+      expect(before.out).toContain("contract  — no draw records PRD-15's fields");
+      expect(after.out).toContain("contract  4 draws");
+    } finally {
+      await rm(withContract.dir, { recursive: true, force: true });
+      await rm(prePrd.dir, { recursive: true, force: true });
+    }
   });
 });

@@ -11,6 +11,8 @@
     }
   ],
   "config": {
+    "resultMaxChars": 40000,
+    "webSearchConfigured": true,
     "source": {
       "kind": "microsoft-sentinel",
       "connector": "mock-sentinel-rest",

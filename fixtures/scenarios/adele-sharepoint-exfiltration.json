@@ -12,6 +12,9 @@
     "Contoso Purchasing Data - Q1.xlsx",
     "Timesheet_AdeleV.xlsx"
   ],
+  "compromisedEntities": [
+    "adelev@m365x816222.onmicrosoft.com"
+  ],
   "discriminatingEvidence": [
     {
       "question": "What surrounds the link in time?",
