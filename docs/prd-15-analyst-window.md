@@ -1124,9 +1124,10 @@ arm B.
       characters, and no result appears anywhere. Changing the marker constant changes
       `promptHash`. _(test: integration, mocks the model)_
       _(evidence: apps/investigator/test/citations.test.ts:232 · bun test apps/investigator/test/citations.test.ts -t "PRD-15 AC11" · 2026-12-21)_
-- [ ] **AC12** — Given the contract pilot, When it completes, Then the provider rejects no request,
+- [x] **AC12** — Given the contract pilot, When it completes, Then the provider rejects no request,
       at least 95% of query steps carry a `purpose`, and citations meet A1.
       _(test: live, model of record; smoke test)_
+      _(evidence: third pilot after §12 A4, 4 runs on Haiku 5.5 (§7 of ADR 018): 4/4 completed, 0 model errors, purpose 23/23, cited evidence 16/16, table match 16/16 · bun scripts/prd15-pilot-gate.ts .data/research/prd15-pilot-2026-12-21/pilot3/runs (local) · 2026-12-21)_
 - [x] **AC13** — Given a Phase-3 run at 20% carrying every new field, an attacker-controlled entity,
       `benignBasis: authorised-activity` and `citedQueries`, but **no trace**, When the Case tab
       renders, Then:
@@ -1328,3 +1329,8 @@ arm B.
   maintainer chose "Revise prompt, re-pilot". The revision asks for evidence written
   `<Table>: <fact> [qN]` and keeps web pages out of evidence (D7), in the field description and the
   instructions. Adds one revision and one pilot to D16; falsifies nothing else.
+  *Result:* the third pilot passed, 16/16. Measuring it found the gate itself undercounting: it
+  passed `citedQueries[].source`, the leading table, which a `union` has none of, where it meant
+  the KQL, and `tablesRead` read no table from a parenthesised `union (T | …), (…)` leg. Both are
+  fixed; re-measured, the second pilot reads 47%, not 35%, so the revision, not the fix, cleared
+  the gate.

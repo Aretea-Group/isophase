@@ -112,16 +112,49 @@ const NON_TABLE_LEAD = new Set([
  * The tables a query reads by name: its leading table, or the members of a leading `union`.
  *
  * For PRD-15's table match (A1, D14) — "the cited query reads a table the evidence item names" —
- * which must see `union T1, T2` as reading both. Anything else (`search`, a function) reads no
- * named table here, and a caller treats that as unchecked rather than as a mismatch.
+ * which must see `union T1, T2` as reading both, and `union isfuzzy=true (T1 | where …), (T2 | …)`
+ * as reading both too: a parenthesised leg reads whatever its own query reads. Anything else
+ * (`search`, a function) reads no named table here, and a caller treats that as unchecked rather
+ * than as a mismatch.
  */
 export function tablesRead(query: string): string[] {
   const leading = leadingTable(query);
   if (leading !== undefined) return [leading];
-  const union = /(?:^|;)\s*union\b([^|;]*)/i.exec(structuralText(query))?.[1];
-  if (union === undefined) return [];
-  return union
-    .split(",")
-    .map((part) => part.trim().split(/\s+/).at(-1) ?? "")
-    .filter((name) => KUSTO_IDENTIFIER.test(name) && !name.includes("="));
+  const structure = structuralText(query);
+  const union = /(?:^|;)\s*union\b/i.exec(structure);
+  if (union === null) return [];
+  return unionLegs(structure, query, union.index + union[0].length).flatMap((leg) => {
+    // Options (`isfuzzy=true`, `withsource=T`, `kind=outer`) precede the first leg.
+    const text = leg.text.replace(/^(?:\s*[A-Za-z_]+\s*=\s*[A-Za-z0-9_]+)*\s*/, "");
+    if (text.startsWith("(")) {
+      const offset = leg.start + leg.text.length - text.length;
+      return tablesRead(query.slice(offset + 1, offset + text.lastIndexOf(")")));
+    }
+    return KUSTO_IDENTIFIER.test(text.trim()) ? [text.trim()] : [];
+  });
+}
+
+/**
+ * The comma-separated legs of a `union` that starts at `from`, up to the first `|` or `;` outside
+ * parentheses. `structure` is `query` with strings and comments blanked, at the same offsets.
+ */
+function unionLegs(
+  structure: string,
+  query: string,
+  from: number,
+): { text: string; start: number }[] {
+  const legs: { text: string; start: number }[] = [];
+  let depth = 0;
+  let start = from;
+  for (let index = from; index <= structure.length; index += 1) {
+    const char = structure[index];
+    if (char === "(") depth += 1;
+    else if (char === ")") depth -= 1;
+    else if (depth === 0 && (char === undefined || char === "," || char === "|" || char === ";")) {
+      legs.push({ text: query.slice(start, index), start });
+      if (char !== ",") break;
+      start = index + 1;
+    }
+  }
+  return legs;
 }

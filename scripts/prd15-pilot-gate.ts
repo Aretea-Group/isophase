@@ -7,7 +7,8 @@
  * at least 95% of query steps carry a `purpose`; citations meet A1 — at least 50% of `keyEvidence`
  * items carry a resolved citation, and at least 75% of those cite a query on a table the item
  * names (the cited KQL's leading table, or a `union`'s members — evidence citing only a web result
- * counts against it, since D7 makes web pages context, never evidence); and every run at or below the false-positive bound completed with a `benignBasis`.
+ * counts against it, since D7 makes web pages context, never evidence); and every run at or below
+ * the false-positive bound completed with a `benignBasis`.
  *
  * Reads only the runs it is pointed at, and their traces under `<runsDir>/traces`. Writes nothing.
  */
@@ -80,15 +81,14 @@ export async function gate(runsDir: string): Promise<Gate> {
       const summary = result.summary;
       if (summary !== undefined) {
         const unresolved = new Set(result.citations?.unresolvedIds ?? []);
-        const sources = new Map(
-          (result.citedQueries ?? []).map((entry) => [entry.id, entry.source]),
-        );
+        // The KQL, not `source`: `source` is the leading table, which a `union` does not have.
+        const queries = new Map((result.citedQueries ?? []).map((entry) => [entry.id, entry.kql]));
         for (const item of summary.keyEvidence) {
           g.evidence += 1;
           const ids = citationIds(item).filter((id) => !unresolved.has(id));
           if (ids.length === 0) continue;
           g.evidenceCited += 1;
-          if (ids.some((id) => namesTable(item, sources.get(id)))) g.tableMatches += 1;
+          if (ids.some((id) => namesTable(item, queries.get(id)))) g.tableMatches += 1;
         }
         if (summary.tpPercent <= BANDS.falsePositiveMax) {
           g.lowCalls += 1;
