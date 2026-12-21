@@ -422,7 +422,7 @@ when("tabs", () => {
     await setup.renderOnce();
 
     const output = frame();
-    expect(output).toContain("focus Alerts, Runs, Case, Main");
+    expect(output).toContain("focus Alerts, Runs, Alert, Main");
     expect(output).toContain("read-only");
     unmount(setup, app);
   });

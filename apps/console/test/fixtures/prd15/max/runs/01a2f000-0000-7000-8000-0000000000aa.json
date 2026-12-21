@@ -85,7 +85,7 @@
         ],
         "openQuestion": {
           "who": "asset-owner",
-          "ask": "Was this change scheduled by the owner of the host, and who approved it that night?"
+          "ask": "Was this change scheduled by the owner of the host, and who signed it off that night?"
         },
         "entities": [
           {

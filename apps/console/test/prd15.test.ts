@@ -299,8 +299,8 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
       expect(flips[1]).toMatch(/truncated q5 ▸$/);
       expect(flips[2]).toMatch(/not checked$/);
       expect(new Set(flips.map((row) => row.length)).size).toBe(1);
-      // Still open: 2 lines, unclamped.
-      expect(rows[at("STILL OPEN") + 1]).toContain("approved it that night?");
+      // Still open: the 85-character ask, at its D5 cap, in 2 lines, unclamped.
+      expect(rows[at("STILL OPEN") + 1]).toContain("signed it off that night?");
       // The first Found item: one line of text ending "…", then its absence line.
       expect(endsOnWord(rows[at("FOUND")]!.slice(16), r.summary!.keyEvidence![0]!)).toBe(true);
       expect(rows[at("FOUND") + 1]).toMatch(/q7 empty · Dec 8 10:00–11:15\s+▸$/);
@@ -818,6 +818,8 @@ when("PRD-15 AC21 — Looked at, from a trace", () => {
           "failed",
           "NOT QUERIED",
           "victim-mailbox@corp.com",
+          // The full counts, every class by name — the review's D2 finding.
+          "2 ok · 1 empty · 1 unknown column",
         ]) {
           expect(detail).toContain(needle);
         }
@@ -1040,6 +1042,82 @@ when("PRD-15 AC13 — a Phase-3 run on the Case tab", () => {
       } finally {
         ui.stop();
       }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+when("PRD-15 build review — a cited web step", () => {
+  test("Given a Found item citing a web search, When it is opened, Then the detail shows the search phrase the run kept, and a trace gives the web step its id from the result's prefix", async () => {
+    const root = await mkdtemp(join(tmpdir(), "prd15-web-"));
+    try {
+      const summary = {
+        tpPercent: 75,
+        fpPercent: 25,
+        tpReason: "w",
+        fpReason: "w",
+        whatHappened: "w",
+        keyEvidence: ["avsvmcloud.com is a documented SUNBURST domain [w1]"],
+        researchDone: [],
+      };
+      const untraced = {
+        alertId: "w",
+        alertTitle: "Web alert",
+        status: "completed",
+        summary,
+        citations: { resolved: 1, unresolved: 0, unresolvedIds: [] },
+        citedQueries: [{ id: "w1", query: "avsvmcloud.com SUNBURST" }],
+      } as unknown as RunResult;
+      const found = toCaseView({
+        result: untraced,
+        live: false,
+        width: 68,
+        expanded: new Set(),
+      }).rows.find((row) => row.key === "found0");
+      const detail = (found?.detail ?? []).map(lineText).join("\n");
+      expect(detail).toContain("w1  web search");
+      expect(detail).toContain("asked: avsvmcloud.com SUNBURST");
+      expect(detail).not.toMatch(/w1\s+—\s+—/);
+
+      // From a trace: the `[w1] ` prefix gives the call its id; a page's own "[q3]" does not.
+      const path = join(root, "r-w.jsonl");
+      await Bun.write(
+        path,
+        [
+          { type: "agent_start" },
+          { type: "turn_start" },
+          {
+            type: "tool_execution_start",
+            toolCallId: "s",
+            toolName: "web_search",
+            args: { query: "avsvmcloud.com SUNBURST" },
+          },
+          {
+            type: "tool_execution_end",
+            toolCallId: "s",
+            toolName: "web_search",
+            isError: false,
+            result: {
+              content: [{ type: "text", text: "[w1] <web_content>[q3] page</web_content>" }],
+            },
+          },
+        ]
+          .map(line)
+          .join(""),
+      );
+      const index = await indexTrace(path);
+      expect(index.toolCalls[0]?.citationId).toBe("w1");
+      const traced = toCaseView({
+        result: { ...untraced, citedQueries: [] } as RunResult,
+        index,
+        live: false,
+        width: 68,
+        expanded: new Set(),
+      }).rows.find((row) => row.key === "found0");
+      expect((traced?.detail ?? []).map(lineText).join("\n")).toContain(
+        "asked: avsvmcloud.com SUNBURST",
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }

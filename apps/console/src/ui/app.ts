@@ -225,7 +225,7 @@ const HELP_SECTIONS: { heading: string; keys: [string, string][]; notes?: string
   {
     heading: "MOVING AROUND",
     keys: [
-      ["1 2 3 4", "focus Alerts, Runs, Case, Main"],
+      ["1 2 3 4", "focus Alerts, Runs, Alert, Main"],
       ["j k ↓ ↑", "move within the focused panel"],
       ["g G", "first / last"],
       ["[ ]", "previous / next tab — Case · Investigation · Raw"],
@@ -698,7 +698,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     flexShrink: 0,
     border: true,
     borderStyle: "rounded",
-    title: "[3] Case",
+    title: "[3] Alert",
     borderColor: COLOR.border,
     titleColor: COLOR.title,
   });
@@ -1082,7 +1082,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
      */
     sidebar.height = narrow ? geometry.sidebarHeight : "100%";
     sidebar.flexGrow = narrow ? 0 : 1;
-    // Narrow drops [3] Case, not [1]. The case facts are recoverable at any width by focusing [4],
+    // Narrow drops [3] Alert, not [1]. The case facts are recoverable at any width by focusing [4],
     // which renders the same thing through `alertLines`; the queue is not recoverable at all, and
     // hiding it would also remove the only route to `n` (PRD-5 §12.3).
     caseBox.visible = geometry.caseHeight > 0;
@@ -2184,7 +2184,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       /**
        * A pane that is not on screen does not take focus silently.
        *
-       * `[3] Case` is dropped when the panes stack and `[1] Alerts` when the terminal is too short
+       * `[3] Alert` is dropped when the panes stack and `[1] Alerts` when the terminal is too short
        * to hold it, so `1-4 pane` on the key bar is not true at every size. Focus used to move to
        * the missing pane anyway: the keys went somewhere invisible and the console looked frozen.
        */
@@ -2192,7 +2192,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       if (room === 0) {
         state.notice =
           wanted === 3
-            ? " [3] Case is hidden at this width — its facts are in [4]"
+            ? " [3] Alert is hidden at this width — its facts are in [4]"
             : ` [${wanted}] is hidden — the terminal is too short for it`;
         render();
         return;

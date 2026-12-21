@@ -75,9 +75,14 @@ export interface ToolCall {
   outcomeRecorded?: boolean;
   /** Rows the result returned, as the result reports them. Absent on errors. */
   rows?: number;
-  /** The citation id the tool layer gave a successful call (PRD-15 D11), from `query_step`. */
+  /**
+   * The citation id the tool layer gave a successful call (PRD-15 D11): from `query_step` for a
+   * query, from the result's `[wN] ` prefix for a web call.
+   */
   citationId?: string;
 }
+
+const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 
 export interface Turn {
   index: number;
@@ -420,6 +425,11 @@ export async function indexTrace(path: string, previous?: TraceIndex): Promise<T
           }
           const rows = call.isError ? undefined : rowCount(text);
           if (rows !== undefined) call.rows = rows;
+        } else if (!call.isError && WEB_TOOLS.has(call.toolName)) {
+          // A web call has no `query_step`; its id is the `[wN] ` the tool layer put in front of
+          // the result (ADR 018 §3). Read from the prefix only, never from the page text after it.
+          const cited = /^\[(w[1-9]\d*)\] /.exec(text)?.[1];
+          if (cited !== undefined) call.citationId = cited;
         }
         break;
       }

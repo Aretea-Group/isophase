@@ -12,6 +12,7 @@ import {
   assessmentOf,
   citationIds,
   isFailure,
+  lookedAtWindows,
   queryArgument,
   stripCitations,
   type Lean,
@@ -22,14 +23,7 @@ import type { CitedQuery, RunResult } from "../data/runs.ts";
 import type { ToolCall, TraceIndex } from "../data/trace-index.ts";
 import { summariseArgs } from "./activity.ts";
 import { alertLines, type AlertFacts } from "./alert.ts";
-import {
-  alertDayOf,
-  digestLine,
-  digestOf,
-  formatWindow,
-  stringLiterals,
-  windowRank,
-} from "./digest.ts";
+import { alertDayOf, digestLine, digestOf, formatWindow, stringLiterals } from "./digest.ts";
 import {
   incidentTime,
   lineText,
@@ -182,7 +176,11 @@ function stepResolver(result: RunResult, index: TraceIndex | undefined): (id: st
   return (id) => {
     const call = byCitation.get(id);
     const entry = cited.get(id);
-    const query = call === undefined ? undefined : queryArgument(call.args);
+    // Only a query call's argument is KQL: a `web_search`'s `query` is a search phrase.
+    const query =
+      call === undefined || call.toolName !== "query_security_data"
+        ? undefined
+        : queryArgument(call.args);
     return {
       id,
       ...(call === undefined ? {} : { call }),
@@ -392,18 +390,8 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
           outcome: call.outcome ?? "",
         }));
   if (sources.length > 0) {
-    const seen = new Map<string, [number, number, number]>();
-    for (const [at, source] of sources.entries()) {
-      if (source.failed) continue;
-      const digest = digestOf(source.kql);
-      const name = digest.parsed ? formatWindow(digest.window, alertDay) : "unparsed";
-      if (seen.has(name)) continue;
-      const rank = digest.parsed ? windowRank(digest.window) : ([4, 0] as [number, number]);
-      seen.set(name, [...rank, at]);
-    }
-    const windows = [...seen.entries()]
-      .toSorted(([, a], [, b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
-      .map(([name]) => name);
+    // The comment's full form writes the same line from the same rules (§12 A3).
+    const windows = lookedAtWindows(sources, alertDay);
     const prefix: Span[] = index === undefined ? [{ text: "cited only: ", tone: "dim" }] : [];
     const packed = pack(
       windows.map((name) => [{ text: name }]),
@@ -469,15 +457,21 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
   }
   if (rows.length === 0) return undefined;
 
-  // The detail: every step, its window and source, the full counts, every unqueried entity.
-  detail.push(
-    [
-      { text: "LOOKED AT", tone: "label" },
-      { text: index === undefined ? "  · cited queries only" : "", tone: "dim" },
-    ],
-    "",
-    [{ text: " step  source                   outcome    window", tone: "label" }],
-  );
+  // The detail: the full counts, every step with its window and source, every unqueried entity.
+  detail.push([
+    { text: "LOOKED AT", tone: "label" },
+    { text: index === undefined ? "  · cited queries only" : "", tone: "dim" },
+  ]);
+  if (counts !== undefined && Object.keys(counts).length > 0) {
+    // Every class, not only line 2's empty, failed and truncated: the detail is where `syntax_error`
+    // and `timeout` are told apart.
+    const all = Object.entries(counts)
+      .filter(([, n]) => n > 0)
+      .toSorted(([, a], [, b]) => b - a)
+      .map(([name, n]) => `${n} ${outcomeWord(name) ?? name.replaceAll("_", " ")}`);
+    for (const piece of wrap(all.join(" · "), text + 10)) detail.push([{ text: piece }]);
+  }
+  detail.push("", [{ text: " step  source                   outcome    window", tone: "label" }]);
   for (const source of sources) {
     const digest = digestOf(source.kql);
     const name = digest.parsed ? formatWindow(digest.window, alertDay) : "unparsed";
@@ -523,6 +517,7 @@ function stepDetail(step: Step, alertDay: number | undefined, width: number): Li
       ],
     ];
   }
+  if (step.id.startsWith("w")) return webStepDetail(step, width);
   const digest = step.kql === undefined ? undefined : digestOf(step.kql);
   const source =
     step.cited?.source ??
@@ -567,6 +562,34 @@ function stepDetail(step: Step, alertDay: number | undefined, width: number): Li
     for (const raw of step.kql.split("\n")) {
       for (const piece of wrap(raw, width - 4))
         lines.push([{ text: `    ${piece}`, tone: "accent" }]);
+    }
+  }
+  return lines;
+}
+
+/** A cited web step: which tool, and the search phrase or URL it was given. Never the page. */
+function webStepDetail(step: Step, width: number): Line[] {
+  const args = (step.call?.args ?? {}) as { query?: unknown; url?: unknown };
+  const tool = step.call?.toolName ?? (step.cited?.url === undefined ? "web_search" : "web_fetch");
+  const asked =
+    step.cited?.url ??
+    step.cited?.query ??
+    (typeof args.url === "string"
+      ? args.url
+      : typeof args.query === "string"
+        ? args.query
+        : undefined);
+  const lines: Line[] = [
+    [
+      { text: step.id, tone: "accent" },
+      { text: `  ${tool === "web_fetch" ? "web page" : "web search"}` },
+      { text: "   context, not evidence", tone: "dim" },
+    ],
+  ];
+  if (asked !== undefined) {
+    const prefix = tool === "web_fetch" ? "      url: " : "    asked: ";
+    for (const [at, piece] of wrap(asked, width - 11).entries()) {
+      lines.push([{ text: at === 0 ? prefix : " ".repeat(11), tone: "label" }, { text: piece }]);
     }
   }
   return lines;
