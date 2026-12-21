@@ -7,7 +7,8 @@ after the maintainer reviewed the Case tab mockup ("yes, cut impact and update t
 - the impact work is cut;
 - the Case tab is laid out for checking the agent's call.
 
-The revision needs one design-review round before build approval.
+Design reviewed 2026-12-21: one round on the revision. Its blocking finding (the comment needed
+an ADR 013 amendment) and all six major findings are applied. Awaiting build approval.
 **Depth:** Deep. The PRD:
 
 - restructures the console's main pane;
@@ -23,7 +24,10 @@ local `local/benchmark` branch.
 - ADR 005 §1 (the submission fields);
 - ADR 008 §1 and §6 (a bounded block of cited query text joins the artifact);
 - AGENTS.md §10 (a successful result's text gains a leading citation id);
-- the PRD-3/PRD-5 tab set (four tabs become three).
+- ADR 013 §2 and §8 (the comment states the agent's assessment in words instead of a likelihood,
+  and the narrative is the first part dropped, not a kept one);
+- the PRD-3/PRD-5 tab set (four tabs become three), and PRD-3's verdict view with its impact block
+  and impact colours.
 
 It delivers part of roadmap §5: evidence citations, the analyst-facing rework, and a way to
 *express* Benign True Positive without scoring it.
@@ -179,11 +183,11 @@ its reasoning and what was checked, so it can be challenged.
   moves.
 - **D2 — Three tabs: Case, Investigation, Raw.** `[`/`]` cycles through them. The key model is:
 
-  | Tab | ↑/↓ | ⏎ | esc |
-  |---|---|---|---|
-  | **Case** | Moves between the selectable rows: Why, Against, each Found item, each Did item, "What happened" and "Why the alert fired". | On a step link, switches to Investigation with that step selected. When the run has no trace, it opens the cited query's detail from `citedQueries` instead. On a clamped row, it shows the row in full. On a collapsed section, it toggles the section. | Returns from the detail. |
-  | **Investigation** | Selects a step; the selection is always scrolled into view. | Opens today's `callDetail` for the step. | Returns from the detail. |
-  | **Raw** | Today's Transcript behaviour. | Today's Transcript behaviour. | Today's Transcript behaviour. |
+  | Tab | ↑/↓ | ⏎ | `g` | esc |
+  |---|---|---|---|---|
+  | **Case** | Moves between the rows: Alert, Entities, Why, Against, Would flip, Open ?, each Found item, each Did item, "What happened" and "Why the alert fired". | On a collapsed section, toggles it. On any other row, opens the row's detail: its full text, then each query it cites (purpose, source, outcome and KQL, from the trace or from `citedQueries`). | On a row that cites a step, switches to Investigation with the first cited step selected. Without a trace, does nothing. | Returns from the detail. |
+  | **Investigation** | Selects a step; the selection is always scrolled into view. | Opens today's `callDetail` for the step. | — | Returns from the detail. |
+  | **Raw** | Today's Transcript behaviour. | Today's Transcript behaviour. | — | Today's Transcript behaviour. |
 
   - **Following a live run:** when the newest step is selected (or nothing is), new steps move the
     selection to the newest. When another step is selected, the selection and scroll stay put.
@@ -194,23 +198,31 @@ its reasoning and what was checked, so it can be challenged.
   - D2's follow rule replaces the Stream tab's `F` sticky-scroll toggle.
   - Pane [3], today titled "Case — <id>", is renamed "Alert — <id>", so only one thing is called
     Case.
-- **D3 — The Case layout, for a 68-column usable width.** The first screen holds, top to bottom:
+- **D3 — The Case layout, for a 68-column usable width.** The first screen holds, top to bottom,
+  with exactly three blank rows (marked ◦):
   1. **Alert**, at most 2 lines: the alert title, `rule severity <S>`, the incident time, and the
      tactic and technique.
-  2. **Asset**.
-  3. **Entities**, at most 3 lines: compromised entities first, then the rest, then "+k more".
-  4. **AGENT SAYS**: the D9 label. No percentage and no impact appear anywhere in the tab.
-  5. **Why**: the leading side's reason, at most 4 lines.
-  6. **Against**: the other side's reason, at most 2 lines.
-  7. **Would flip**: `falsifier`, at most 2 lines.
-  8. **Open ?**: `openQuestion`, with who can answer it, at most 2 lines.
-  9. **Found**: the first evidence item, at most 2 lines.
+  2. **Asset**, 1 line.
+  3. **Entities**, at most 3 lines. Entities are packed into lines in order: compromised first,
+     then attacker-controlled, then the rest. Each entity is its value followed by its state. When
+     they do not fit, the last line ends "+k more", or reads only "+k more" if nothing else fits
+     beside it.
+  4. ◦
+  5. **AGENT SAYS**, 1 line: the D9 label. No percentage and no impact appear anywhere in the tab.
+  6. ◦
+  7. **Why**: the leading side's reason, at most 4 lines.
+  8. **Against**: the other side's reason, at most 2 lines.
+  9. **Would flip**: `falsifier`, at most 2 lines.
+  10. **Open ?**: `<who>: <ask>`, at most 2 lines.
+  11. ◦
+  12. **Found**: the first evidence item, at most 2 lines.
 
-  A clamped row ends in "…", and ⏎ shows it in full. Values sit in a 56-column text column beside a
-  12-column label gutter.
+  A clamped row ends in "…", and ⏎ shows it in full (D2). Values sit in a 56-column text column
+  beside a 12-column label gutter. Why, Against and each Found and Did row carry the ids of the
+  steps they cite (D11).
 
-  At 41–59 the label is Undetermined, and Why and Against become "Malicious if" (`tpReason`) and
-  "Benign if" (`fpReason`).
+  At 41–59 the label is Undetermined. Why and Against become **Malicious** (`tpReason`) and
+  **Benign** (`fpReason`), at most 3 lines each, so neither side gets more room.
 
   Below the first screen come:
   - the rest of Found;
@@ -218,16 +230,19 @@ its reasoning and what was checked, so it can be challenged.
   - the collapsed "What happened" and "Why the alert fired".
 
   Older runs use fallbacks:
-  - **Entities** fall back to the alert's own entities, shown with their kind and no state, or the
-    line is omitted.
+  - **Entities** fall back, in order, to:
+    - the alert's own entities from the transcript (`apps/console/src/view/alert.ts:18-21`), shown
+      with their kind and no state;
+    - then the alert's `compromisedEntity`;
+    - otherwise the line is omitted.
   - **Would flip** and **Open ?** are omitted.
   - **Step links** are absent.
 
   A step link the run cannot resolve renders as "not kept". That happens for an untraced run when
   the citation is beyond the 8 cited queries kept.
 
-  While a run is live, AGENT SAYS reads `INVESTIGATING · N steps · latest: <asked>`, and "Why the
-  alert fired" is expanded.
+  While a run is live, AGENT SAYS reads `INVESTIGATING · N steps · latest: <asked>`, cut to one
+  line with "…", and "Why the alert fired" is expanded.
 
   The run list (pane [2]) shows the D9 label's short form (`FP`, `BP`, `TP`, `?`) in place of
   `TP n%`.
@@ -236,15 +251,8 @@ its reasoning and what was checked, so it can be challenged.
     marker.
   - **Line 2:** what the step asked, which is one of:
     - `purpose`;
-    - for older traces, a digest of the KQL: `[<window>] <filter values> → <shaping>`, truncated to
-      the line, where:
-      - `<window>` is the time-window stage in compact form: `16:39–24:00` within a day, `Dec 15`
-        for a whole day, `Dec 14–17` across days, `any time` when there is none;
-      - `<filter values>` lists the quoted literals of the `where` stages (each cut to 14
-        characters), or `<column> in N values` for an `in` list, joined with "or", or `all events`
-        when there are none;
-      - `<shaping>` is the last stage that is not `order`, `sort`, `take`, `top` or `limit`: its
-        operator, plus `by <column>` or, for `project`, the column count.
+    - for older traces, a digest of the KQL, `[<window>] <filters> → <shaping>`, built by the rules
+      in §4.3 and truncated to the line;
     - for non-KQL or unparseable queries, the raw text, truncated.
 
     The time window stays in the digest because it is often the whole question. Without it, the
@@ -268,19 +276,21 @@ its reasoning and what was checked, so it can be challenged.
 
   | Field | Proposed cap | Lines |
   |---|---|---|
-  | `falsifier` | 110 | ≤2 |
-  | `openQuestion.ask` | 110 | ≤2 |
-  | entity `value` | 40 | one entity per line within D3's 3-line clamp |
-  | `purpose` | 60 | its own step line, at 64 columns |
+  | `falsifier` | 100 | ≤2 |
+  | `openQuestion.ask` | 85 | ≤2, after a `<who>: ` prefix of up to 13 |
+  | entity `value` | 32 | at worst one entity per line: 32 + a space + `attacker-controlled` (19) = 52 |
+  | `purpose` | 58 | its own step line: 68 columns less the 10-column indent |
 
-  `tpReason` and `fpReason` stay uncapped. The tab clamps them (4 and 2 lines), and ⏎ shows them in
-  full.
+  The caps leave about 10 columns per line for word wrap, so a capped field never wraps past its
+  line count.
 
-  The first screen therefore needs at most about 24 rows:
+  `tpReason` and `fpReason` stay uncapped. The tab clamps them (D3), and ⏎ shows them in full.
+
+  The first screen therefore needs at most 22 rows, in both layouts and while live:
   - alert 2, asset 1, entities 3;
-  - call 1, why 4, against 2, would flip 2, open question 2;
+  - call 1, Why and Against 6 (4+2, or 3+3 at 41–59), would flip 2, open question 2;
   - first Found item 2;
-  - spacing 5.
+  - the 3 blank rows D3 fixes.
 
   That is inside the 26 body rows at 120×32. Phase 1 proves it with every field at its maximum
   (AC3). If the budget fails, Phase 1 lowers the caps or the clamps before the Phase 2 hash move,
@@ -294,13 +304,13 @@ its reasoning and what was checked, so it can be challenged.
     - the run list;
     - either comment form.
   - The analyst sees the call, as the D9 label, and the reasoning behind it.
+  - Raw, and the submit step's `callDetail` (which shows the raw submit arguments), are audit views
+    and still show both.
 
   *Rationale:* the maintainer, reviewing the mockup on 2026-12-21, gave two reasons.
   - **Impact is the agent's guess stated as fact.** It is wrong in 23 of 24 draws on the read-only
     AWS scenarios.
   - **A percentage reads as a score, not a call.**
-
-  Raw still shows both for audit.
 - **D7 — The prompt defines evidence.**
   - Evidence is a telemetry fact.
   - Documentation, schema descriptions, and a vendor's or Sentinel's own status are context, never
@@ -308,8 +318,9 @@ its reasoning and what was checked, so it can be challenged.
   - Each evidence item names its table and filter, and cites its step.
 - **D8 — The agent-facing contract.**
   - `purpose` becomes a *required* parameter on `query_security_data` ("the question this query
-    answers", capped per D5). A missing purpose costs one correctable error, which the harm check
-    counts.
+    answers", capped per D5). A missing purpose costs one correctable error. It lands in the
+    `tool_argument` class, which is a Holm member of the harm check (`harm-check.ts:209-218`). A2
+    is therefore gated through that member, by design.
   - Four optional submit fields:
     - `falsifier`;
     - `openQuestion { ask, who: user | asset-owner | admin | t2 }`;
@@ -338,7 +349,7 @@ its reasoning and what was checked, so it can be challenged.
     | ≤40, otherwise | False positive | FP |
 - **D10 — `openQuestion` replaces `nextAction`.** ADR 018 records how it answers ADR 005 §1 and
   PRD-10:
-  - it is scored on inconclusive scenarios;
+  - its presence is reported on inconclusive scenarios (D14), not scored;
   - it asks about a fact, not a remediation;
   - it is bounded and optional;
   - it states uncertainty rather than an action.
@@ -347,8 +358,9 @@ its reasoning and what was checked, so it can be challenged.
     `wN`). Ids are numbered per investigation, from a registry in the tool layer.
   - The id leads the result text as `[qN] `. The format is one hashed constant.
   - The classifier strips the id before it parses the result.
-  - The model cites in `keyEvidence` and `researchDone` only, which the Case tab shows as Found and
-    Did. Unknown ids are dropped and counted, never rejected.
+  - The model cites in `tpReason`, `fpReason`, `keyEvidence` and `researchDone` only. The Case tab
+    shows these as Why/Against, Found and Did, so the reason an analyst is most likely to challenge
+    links to its queries too. Unknown ids are dropped and counted, never rejected.
   - The token pattern lives in `@soc/contracts` from Phase 1, and the console reads it there.
   - The console learns a call's id from the `query_step` event (D4), never by parsing the result
     text.
@@ -359,24 +371,36 @@ its reasoning and what was checked, so it can be challenged.
 
   ADR 018 amends ADR 008 §1 and §6, and AGENTS.md §10.
 - **D12 — The comment is the Case tab, capped.** It keeps the Case order, and it carries no
-  percentage and no impact (D6). Each never-dropped part has a cap:
+  percentage and no impact (D6).
+  - **The call line** reads `Agent's assessment: <D9 label, lower case>`, for example "Agent's
+    assessment: false positive".
+  - **It amends ADR 013 §2**, which has the comment state a likelihood. The comment states the
+    agent's assessment in words instead. It still never writes Defender's `classification`,
+    `status` or `determination` fields, so PRD-10 §3 holds unchanged.
+  - **The closing line keeps the disclaimer** that status and classification are unchanged. The
+    forbidden-word test keeps the enum spellings (`TruePositive`, `BenignPositive`, …) and adds
+    "Not malicious". ADR 018 records this reading.
+
+  Each never-dropped part has a cap:
 
   | Part | Cap |
   |---|---|
-  | Call line: the D9 label and the alert title | 110 |
-  | Why: the leading side's reason (≤150 each at 41–59) | 300 |
-  | Compromised line | 120 |
+  | Call line | 110 |
+  | Why: the leading side's reason; at 41–59, "Malicious: …" and "Benign: …" at ≤140 each | 300 |
+  | Compromised line, only when `entities` has a `compromised` member | 120 |
   | First Found item | 280 |
   | Closing line | 70 |
 
-  With the marker (≤54), these total at most about 960 characters. The rest drops from the bottom
-  up:
-  1. the narrative;
-  2. Did;
-  3. Found items 3 and 2;
-  4. Against;
-  5. Would flip, which ranks above Found items 2–3 at ≤40;
-  6. the open question.
+  - The Compromised line never falls back to the alert's `compromisedEntity`: on a false positive,
+    that would name the user as compromised.
+  - With the marker (≤54), the parts total at most about 960 characters.
+  - The rest drops from the bottom up:
+    1. the narrative, which ADR 013 §8 kept and this amends;
+    2. Did;
+    3. Found items 3 and 2;
+    4. Against;
+    5. Would flip;
+    6. the open question.
 
   - A capped part ends at a sentence boundary, or at a word boundary followed by "…".
   - Citation tokens are stripped, and every published field is defanged.
@@ -438,35 +462,36 @@ its reasoning and what was checked, so it can be challenged.
 
 **Case tab.** The usable width at 120×32 is 68 columns.
 
-On a Phase-3 run (bob.jones; the agent's wording is illustrative):
+On a Phase-3 run (bob.jones; the agent's wording is illustrative). The rows down to the first
+Found item are the first screen; Open ? is absent because this run has no open question.
 
 ```text
 Alert       AWS console sign-in · rule severity MED
             2026-12-15 16:39Z · InitialAccess T1078.004
 Asset       bob.jones
-Entities    bob.jones clean · 203.0.113.50 clean
-            mirage COMPROMISED · 198.51.100.42 attacker-controlled
+Entities    mirage COMPROMISED · 198.51.100.42 attacker-controlled
+            bob.jones clean · 203.0.113.50 clean
 
 AGENT SAYS  Benign positive — authorised activity
 
-Why         The sign-in used MFA from the only address bob.jones has
-            ever used, his other four calls only read, and nothing
-            followed the sign-in.
-Against     A successful console sign-in from an external address,
-            which is what the rule exists to catch.
-Would flip  a write or IAM call by bob.jones, or a bob.jones session
-            without MFA
+Why         The sign-in used MFA from the only address bob.jones
+            has ever used, his other four calls only read, and
+            nothing followed the sign-in.                q4 q9 q11 ▸
+Against     A successful console sign-in from an external
+            address, which is what the rule exists to catch.
+Would flip  a write or IAM call by bob.jones, or a bob.jones
+            session without MFA
 
-Found     ▶ · ConsoleLogin 16:39Z from 203.0.113.50, MFA=true,   q4 ▸
+Found     ▶ · ConsoleLogin 16:39Z from 203.0.113.50, MFA=true,  q4 ▸
               Success
-            · bob.jones has 5 events ever: the sign-in plus      q9 ▸
+            · bob.jones has 5 events ever: the sign-in plus     q9 ▸
               Describe*/Get*
-            · the hour's CreateUser, StopLogging, DeleteTrail    q7 ▸
+            · the hour's CreateUser, StopLogging, DeleteTrail   q7 ▸
               were mirage
 
-Did         · pulled the alert and other alerts for bob.jones    q3 ▸
-            · listed every bob.jones event in the alert hour     q4 ▸
-            · looked for bob.jones activity after the sign-in:  q11 ▸
+Did         · pulled the alert and other alerts for bob.jones   q3 ▸
+            · listed every bob.jones event in the alert hour    q4 ▸
+            · looked for bob.jones activity after the sign-in: q11 ▸
               none
 ▸ What happened
 ▸ Why the alert fired
@@ -500,6 +525,20 @@ On a Phase-3 run, line 2 is the agent's `purpose`, line 1 carries `qN`, and cite
           bob.jones's events in the alert hour, in full
 ```
 
+**The D4 digest, for traces without `purpose`.** It is a pure function in `src/view`, with no
+general KQL parser. When a rule cannot apply, it falls back to the raw text.
+
+| Part | Rule |
+|---|---|
+| Parse | Strip comments, then split the query on top-level `\|`. The first stage must be a bare table name. A leading `let`, `union`, `search` or anything else makes the query unparseable: the raw text, truncated. |
+| Time predicates | Predicates in `where` stages on `TimeGenerated` or `Timestamp`: `between (datetime(a) .. datetime(b))`, `>`/`>=`/`<`/`<=` against `datetime(x)`, and `> ago(d)`. They are taken out of the filters and rendered as `<window>`. |
+| `<window>` | Both bounds on one UTC day: `HH:MM–HH:MM`, where an end of `00:00` the next day or `23:59:59` reads `24:00`. A whole day (`00:00–24:00`): `Mon D`. Several whole days: `Mon D–D`, or `Mon D–Mon D` across months. Any other span: `Mon D HH:MM–Mon D HH:MM`. `ago(7d)`: `last 7d`. One bound only: `from …` or `until …`. A time predicate of another form: `time filter`. No time predicate: `any time`. |
+| `<filters>` | For each remaining `where` predicate, its literal operands: double- or single-quoted strings, numbers and booleans. Each is cut to at most 14 characters including the "…". An `in`/`in~`/`!in` list renders `<column> in N values`, with N counted by parsing the list. A predicate with no literal renders `<column> filter`. A predicate's own `and`/`or` is kept, and separate `where` stages join with ` and `. With no `where` predicate left: `all events`. |
+| `<shaping>` | The last stage whose operator is not `where`, `order`, `sort`, `take`, `limit`, `top` or `extend`. `summarize … by a, b` renders `summarize by a, b`, with `bin(col, 1h)` written `col/1h`. `project` renders `project N cols`. `count` stays `count`. With no such stage, the ` → <shaping>` part is omitted. |
+| Line | `[<window>] <filters> → <shaping>`, cut to 58 columns with "…". |
+
+AC20 holds this table to a case list.
+
 **Phase 1 changes outside the console.**
 - `classifyQueryOutcome` and its helpers move to `@soc/contracts`, along with the citation-token
   pattern. The investigator and `scripts/query-outcomes.ts` import them from there.
@@ -515,8 +554,14 @@ this run's own calls.
 
 - The full form (Sentinel, up to 30,000 characters) renders every Case section.
 - The brief form (Defender, up to 1,000 characters) applies the D12 caps and drops.
-- Neither form shows a percentage or impact. `findingsComment`'s `Impact:` line and
-  `renderBrief`'s "N% true positive, impact X" opener go.
+- Neither form shows a percentage or impact. These go:
+  - in `renderFindings`: the "N% true positive, M% false positive" opener and the `Impact:` line
+    (`publish.ts:34-35`), and the "Supporting a true/false positive:" lines, which become Why and
+    Against;
+  - in `renderBrief`: the "N% true positive, impact X" opener (`publish.ts:118`).
+- The test assertions that "90% true positive" and "Impact: …" appear
+  (`test/publish.test.ts:235,251-252`) become absence checks. The docstrings at `publish.ts:28`
+  and `packages/contracts/src/analyst.ts:12` are updated to the ADR 018 reading.
 - `defangSummary` covers every published field.
 - The forbidden-word test gains "Not malicious".
 
@@ -559,7 +604,7 @@ this run's own calls.
     characters, a 500-character first evidence item, 600-character reasons, every other field at
     its cap, and 9 cited queries.
 
-*Exit:* AC1–AC8 and AC19 green, and `bun run check` green. `promptHash` and `submissionHash` are
+*Exit:* AC1–AC8, AC19 and AC20 green, and `bun run check` green. `promptHash` and `submissionHash` are
 unchanged.
 This phase may merge on its own.
 
@@ -618,10 +663,16 @@ arm B.
 - [ ] The Agent stream and Activity tabs. `streamBody` and `activityBody` merge into the
       Investigation body, and the Stream-only `F` sticky-scroll toggle goes with them.
 - [ ] The 30–70 `verdictBand` and its stale docstring.
-- [ ] The TP/FP likelihood bar in `verdictHead`, and `TP n%` in the run list and the submit row.
+- [ ] The TP/FP likelihood bar in `verdictHead`; `TP n%` in the run list (`ui/panes/lists.ts:154`);
+      `TP n / FP m` on the submit row (`view/activity.ts:98`).
+- [ ] The dead `resultRows` (`ui/panes/lists.ts:184-214`), which also shows TP% and impact.
+- [ ] The help overlay's IMPACT section (`ui/app.ts:301-311`).
 - [ ] "For / Against" heading the verdict.
+- [ ] `renderFindings`' percentage opener, `Impact:` line and "Supporting a true/false positive:"
+      lines.
 - [ ] `renderBrief`'s percentage-and-impact opener, its false closing line and its mid-sentence
-      clip, and `findingsComment`'s `Impact:` line.
+      clip.
+- [ ] The docstrings at `publish.ts:28` and `packages/contracts/src/analyst.ts:12`.
 - [ ] The `verdictHead` docstring, made true.
 - [ ] The progress text "Activity and Stream follow this live".
 - [ ] Pane [3]'s "Case" title.
@@ -641,20 +692,33 @@ arm B.
       - the first Found item.
 
       Also:
-      - No percentage, no "impact" and no "FOR — TRUE POSITIVE" appear in the tab.
+      - The tab renders byte-identically when the run's `tpPercent` and `fpPercent` are changed
+        within the same band, and when `impact` is changed. No "FOR — TRUE POSITIVE" heading
+        appears.
       - The run list shows `FP`, not `TP 20%`.
       - Did lists the five `researchDone` items.
       - "What happened" and "Why the alert fired" are collapsed, and ⏎ expands each.
-      - ⏎ on Against shows `tpReason` in full.
+      - ⏎ on Against opens a detail with `tpReason` in full.
 
       _(test: e2e, OpenTUI test renderer)_
 - [ ] **AC3** — Given the hand-written maximum-length run, When the Case tab renders at 120×32, Then
-      the D3 first-screen block fits in the 26 body rows with no field cut mid-word:
+      the D3 first-screen block fits in the 26 body rows with no field cut mid-word, and every row,
+      the label gutter included, is within 68 columns:
       - Entities stop at 3 lines ending in "+k more".
       - Why, Against and the first Found item stop at 4, 2 and 2 lines ending in "…".
+      - Would flip and Open ? each fit in 2 lines without a clamp.
 
-      The fixture holds 8 entities × 40 characters, 600-character reasons, a 500-character first
-      evidence item, and every D5 field at its cap. _(test: e2e, OpenTUI test renderer)_
+      The fixture holds:
+      - 8 entities × 32 characters, three of them `attacker-controlled`;
+      - 600-character reasons and a 500-character first evidence item;
+      - `openQuestion.who: asset-owner`;
+      - every D5 field at its cap.
+
+      It renders twice:
+      - at 20% with `benignBasis: authorised-activity`, the longest label;
+      - at 50%, where the Malicious and Benign rows stop at 3 lines each.
+
+      _(test: e2e, OpenTUI test renderer)_
 - [ ] **AC4** — Given the captured run, When the Investigation tab renders, Then:
       - there is one row per call (13);
       - no query step's "asked" line is blank;
@@ -669,13 +733,15 @@ arm B.
       - ⏎ on a step shows its KQL and result.
 
       _(test: e2e, OpenTUI test renderer)_
-- [ ] **AC5** — Given a trace appended live, When it gains a running call, then a completed
-      `count()` returning 0, then a failed query, Then the rows read `running` → `empty`, and the
-      failed query shows its error class.
+- [ ] **AC5** — Given a new-format trace (carrying `query_step` events) appended live, When it gains a
+      running call, then a completed `count()` returning 0, then a failed query, Then the rows read
+      `running` → `empty`, and the failed query shows its error class taken from its `query_step`
+      event.
       - With the newest step selected, the selection follows each new step.
       - With an earlier step selected, the selection and scroll stay put.
       - No step carries `●` before the run submits.
-      - The Case tab reads `INVESTIGATING · 3 steps` with the latest step.
+      - The Case tab reads `INVESTIGATING · 3 steps` with the latest step, on one line, and "Why the
+        alert fired" is expanded.
 
       _(test: e2e, OpenTUI test renderer)_
 - [ ] **AC6** — Given a faux-model investigation over FixtureQL, When the model makes four calls:
@@ -692,10 +758,14 @@ arm B.
 - [ ] **AC8** — Given every completed summary in the local corpus, When each is rendered for a
       Defender incident, Then every body:
       - is at most 1,000 characters;
-      - keeps its never-dropped parts within their caps;
+      - keeps, within their caps, every never-dropped part the summary can supply (the Compromised
+        line is absent, since these summaries carry no `entities`);
       - ends no part mid-sentence;
       - uses only paragraphs separated by blank lines;
-      - contains no percentage, no impact value, no citation token and no forbidden word;
+      - is byte-identical when `tpPercent`/`fpPercent` change within the band and when `impact`
+        changes, and contains no `% true positive` opener and no `Impact:` line;
+      - contains no citation token and no forbidden word, and keeps the "status and classification
+        are unchanged" disclaimer;
       - makes no claim about queries.
 
       The command prints the count and zero failures. _(test: integration, the local run corpus)_
@@ -728,10 +798,13 @@ arm B.
       - it shows `Benign positive — authorised activity`;
       - it shows entities grouped by state, with the attacker-controlled one not under Compromised;
       - it shows Would flip, and the open question with who can answer it;
-      - ⏎ on a Found or Did link opens the cited query's purpose and KQL;
-      - a link to a 9th cited query reads "not kept".
+      - ⏎ on Why, or on a Found or Did row, opens a detail with the full text and each cited query's
+        purpose and KQL;
+      - a link to a 9th cited query reads "not kept";
+      - `g` does nothing.
 
-      With a trace, ⏎ switches to Investigation with that step selected and marked ●.
+      With a trace, `g` on a citing row switches to Investigation with the first cited step selected
+      and marked ●.
       _(test: e2e, OpenTUI test renderer)_
 - [ ] **AC14** — Given `gen-1…gen-5` and the existing console fixtures, When the console and
       `evaluate` read them, Then they parse, score as before, and render only the sections they can.
@@ -754,7 +827,10 @@ arm B.
       - each capped part is a prefix ending at a sentence boundary or "…";
       - every URL is defanged;
       - no attacker-controlled entity is on the Compromised line;
-      - no percentage or impact value appears.
+      - with no `compromised` entity, there is no Compromised line;
+      - the call line reads `Agent's assessment: benign positive — authorised activity`;
+      - the body is byte-identical when `tpPercent`/`fpPercent` change within the band and when
+        `impact` changes.
 
       _(test: unit)_
 - [ ] **AC17** — Given a Phase-3 summary from a live run and a Defender test-tenant incident with no
@@ -768,10 +844,28 @@ arm B.
 - [ ] **AC18** — Given the D15 harm check, When arm B is compared with arm A, Then no member is
       worse after Holm. §6 records the rest. _(test: live, model of record)_
 - [ ] **AC19** — Given the hand-written maximum-length run with 9 cited queries and no trace, When
-      the Case tab is focused and ⏎ is pressed on the first Found link, Then the detail shows that
-      query's purpose and KQL from `citedQueries`, and esc returns. A link to the 9th cited query
-      reads "not kept". With pane [1] focused instead, ⏎ does not act on the Case tab.
-      _(test: e2e, OpenTUI test renderer)_
+      the Case tab is focused and ⏎ is pressed on the first Found item, Then the detail shows the
+      item's full 500 characters, then the cited query's purpose and KQL from `citedQueries`, and
+      esc returns. A link to the 9th cited query reads "not kept". With pane [1] focused instead,
+      ⏎ and `g` do not act on the Case tab. _(test: e2e, OpenTUI test renderer)_
+- [ ] **AC20** — Given the digest function and a case list, When each query is digested, Then each
+      line matches its expected text exactly. The case list covers:
+      - a within-day window;
+      - a whole day with an exclusive `00:00` end;
+      - a window ending `23:59:59`;
+      - several whole days, and across a month boundary;
+      - a partial window across midnight;
+      - `ago(7d)`, and an open-ended `>=`;
+      - a `Timestamp` column;
+      - no `where`;
+      - predicates joined with `and` and with `or`, and two `where` stages;
+      - a numeric and a single-quoted literal;
+      - `in~ ("a", "b")`, with a space after the comma;
+      - `summarize … by bin(TimeGenerated, 1h), User`;
+      - a trailing `take`;
+      - `let`, `union`, and non-KQL text, each falling back to raw text.
+
+      The 11 query steps of the captured run are in the list too. _(test: unit)_
 
 ## 10. Open questions
 
@@ -796,9 +890,11 @@ arm B.
 - Code:
   - `apps/console/src/ui/app.ts:65-78, 717, 1178, 1427-1429, 1849-1856`;
   - `apps/console/src/ui/panes/main.ts`;
-  - `apps/console/src/view/{activity.ts,layout.ts,run-list.ts}`;
+  - `apps/console/src/view/{activity.ts,alert.ts,layout.ts,run-list.ts}`;
+  - `apps/console/src/ui/panes/lists.ts:154, 184-214`;
   - `apps/console/src/index.ts:63`;
-  - `apps/investigator/src/publish.ts:35, 118`;
+  - `apps/investigator/src/publish.ts:28, 34-35, 118` and `test/publish.test.ts:235, 248-263`;
+  - `docs/adr/013-findings-write-path.md` §2 and §8;
   - `apps/investigator/src/tools/query-security-data.ts:127-133`;
   - `apps/investigator/src/query-outcomes.ts:194-222`;
   - `scripts/harm-check.ts`.
