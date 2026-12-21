@@ -871,7 +871,9 @@ this run's own calls.
 - **F2** — Defender keeps the comment's paragraphs and item lines. *Unverified* for this layout,
   although it uses only structures already published. AC17 depends on it.
 - **F3** — Pi validates required parameters and optional nested TypeBox parameters, and returns a
-  violation as a correctable tool error. *Unverified* for nested objects. AC10 depends on it.
+  violation as a correctable tool error. ~~*Unverified* for nested objects.~~ *Verified*
+  2026-12-21 by AC10: a nested `openQuestion.who` and `wouldFlip[0].status` outside their enums
+  came back as correctable errors. AC10 depends on it.
 - **F4** — The model-of-record provider accepts the extended tool schemas. *Unverified*. AC12
   depends on it.
 - **F5** — OpenTUI's test renderer captures what the terminal draws. *Verified* 2026-12-20 by the
@@ -1094,7 +1096,7 @@ arm B.
 
       The command prints the count and zero failures. _(test: integration, the local run corpus)_
       _(evidence: scripts/comment-corpus.ts · bun scripts/comment-corpus.ts → 1156 rendered, 0 failures · 2026-12-21)_
-- [ ] **AC9** — Given a faux-model investigation, When it runs two successful queries, one failing
+- [x] **AC9** — Given a faux-model investigation, When it runs two successful queries, one failing
       query and one web fetch, Then:
       - the results the model receives begin `[q1]`, `[q2]` and `[w1]`;
       - the failure has no id;
@@ -1102,12 +1104,14 @@ arm B.
       - prefixed results classify exactly as unprefixed ones and as a pre-PRD trace.
 
       _(test: integration, mocks the model)_
-- [ ] **AC10** — Given a faux model that omits `purpose`, submits `openQuestion.who: "ceo"`, submits
+      _(evidence: apps/investigator/test/citations.test.ts:106 · bun test apps/investigator/test/citations.test.ts -t "PRD-15 AC9" · 2026-12-21)_
+- [x] **AC10** — Given a faux model that omits `purpose`, submits `openQuestion.who: "ceo"`, submits
       `wouldFlip[0].status: "maybe"`, or submits at 20% or 40% without `benignBasis`, When the call is
       validated (by Pi, or by the submit tool for `benignBasis`), Then the model gets a
       correctable error and its corrected call succeeds. Submissions at 41% and 60% without
       `benignBasis` are accepted. _(test: integration, mocks the model)_
-- [ ] **AC11** — Given a faux model citing `[q1]`, `[w1]` (a `web_search`) and `[q9]`, When it
+      _(evidence: apps/investigator/test/citations.test.ts:153 · bun test apps/investigator/test/citations.test.ts -t "PRD-15 AC10" · 2026-12-21)_
+- [x] **AC11** — Given a faux model citing `[q1]`, `[w1]` (a `web_search`) and `[q9]`, When it
       submits, Then:
       - the run completes without another turn;
       - `citedQueries` holds q1's source, purpose, KQL and `outcome`, and w1's query;
@@ -1117,10 +1121,11 @@ arm B.
       With 40 cited calls, `citedQueries` holds at most 8+8 entries, no `kql` exceeds 2,000
       characters, and no result appears anywhere. Changing the marker constant changes
       `promptHash`. _(test: integration, mocks the model)_
+      _(evidence: apps/investigator/test/citations.test.ts:232 · bun test apps/investigator/test/citations.test.ts -t "PRD-15 AC11" · 2026-12-21)_
 - [ ] **AC12** — Given the contract pilot, When it completes, Then the provider rejects no request,
       at least 95% of query steps carry a `purpose`, and citations meet A1.
       _(test: live, model of record; smoke test)_
-- [ ] **AC13** — Given a Phase-3 run at 20% carrying every new field, an attacker-controlled entity,
+- [x] **AC13** — Given a Phase-3 run at 20% carrying every new field, an attacker-controlled entity,
       `benignBasis: authorised-activity` and `citedQueries`, but **no trace**, When the Case tab
       renders, Then:
       - it shows `Benign positive — authorised activity`;
@@ -1139,10 +1144,12 @@ arm B.
       With a trace, `g` on a citing row switches to Investigation with the first cited step selected
       and marked ●.
       _(test: e2e, OpenTUI test renderer)_
-- [ ] **AC14** — Given `gen-1…gen-5` and the existing console fixtures, When the console and
+      _(evidence: apps/console/test/prd15.test.ts:934 · bun test apps/console/test/prd15.test.ts -t "PRD-15 AC13" · 2026-12-21)_
+- [x] **AC14** — Given `gen-1…gen-5` and the existing console fixtures, When the console and
       `evaluate` read them, Then they parse, score as before, and render only the sections they can.
       _(test: unit)_
-- [ ] **AC15** — Given the stored runs and scenarios with `compromisedEntities`, When
+      _(evidence: scripts/evaluate/contract.test.ts:104 · bun test scripts/evaluate/contract.test.ts -t "PRD-15 AC14" · 2026-12-21)_
+- [x] **AC15** — Given the stored runs and scenarios with `compromisedEntities`, When
       `bun run evaluate` runs, Then:
       - it prints citation resolution, table match, wrong and missed compromise, open-question
         presence, the `benignBasis` split by scenario truth, the `wouldFlip` counts and the
@@ -1152,7 +1159,8 @@ arm B.
       - every verdict and impact score is identical to the pre-PRD output.
 
       _(test: integration)_
-- [ ] **AC16** — Given a summary with every field at maximum, URLs in each new published field, and
+      _(evidence: scripts/evaluate-runs.test.ts:732 · bun test scripts/evaluate-runs.test.ts -t "PRD-15 AC15", and evaluate-runs on 20 stored run sets before and after differs only by added contract lines · 2026-12-21)_
+- [x] **AC16** — Given a summary with every field at maximum, URLs in each new published field, and
       compromised and attacker-controlled entities, When it is rendered for a Defender incident,
       Then:
       - it is at most 1,000 characters;
@@ -1172,6 +1180,7 @@ arm B.
         `impact` changes.
 
       _(test: unit)_
+      _(evidence: apps/investigator/test/publish.test.ts:523 · bun test apps/investigator/test/publish.test.ts -t "PRD-15 AC16" · 2026-12-21)_
 - [ ] **AC17** — Given a Phase-3 summary from a live run and a Defender test-tenant incident with no
       prior marker, When the comment is published and read back through Graph, Then:
       - the outcome is `published`;
