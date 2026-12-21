@@ -943,24 +943,41 @@ This phase may merge on its own.
 
 ## 6. Success criteria / Metrics
 
-Baselines come from the framing audit and the reviewers' tallies (2026-12-20). Phase 4 fills in
-arm B.
+Baselines come from the framing audit and the reviewers' tallies (2026-12-20). Phase 4 filled in
+arm B on 2026-12-21: 14 scenario alerts × 3 draws per arm, both arms on Claude Haiku 5.5 at medium
+thinking (ADR 018 §7), arm A on `main` at abfb29b, the same corpus and time anchor. Computed by
+`bun scripts/harm-check.ts`, `bun scripts/evaluate-runs.ts` and `bun scripts/prd15-pilot-gate.ts`
+over `.data/research/prd15-harm-2026-12-21/` (local).
 
-| Measure | Baseline | Expectation |
-|---|---|---|
-| Harm-check members worse after Holm (Brier, query classes) | — | 0 |
-| Investigation query steps with an agent-written purpose | 0 | ≥95% |
-| Empty aggregates shown as a hit (bench-prd13/arm-b) | 68 of 101 empty results, under the fixed classifier (32 of 65 under today's) | 0 on new traces |
-| `keyEvidence` items with a resolved citation; table matches | n/a | ≥50%; ≥75% |
-| `researchDone` items with a resolved citation | n/a | reported |
-| Low-TP `tpReason` arguing against TP | 239 of 248 | reported; expected far lower |
-| `keyEvidence` citing documentation | 65 runs | reported; expected near 0 |
-| Wrong compromise on the two false-positive scenarios | n/a | expected 0 |
-| Turns, tokens, validation failures | arm A | reported |
-| ≤40 calls by `benignBasis`, split by scenario truth | n/a | reported (A8) |
-| `wouldFlip` items `not-checked`; `not-seen` without a resolved cite | n/a | reported; expected near 0 for the second |
-| Runs whose Why resolves no citation | n/a | reported; expected low |
-| Comments missing a never-dropped part, or cut mid-sentence | 93% of narratives cut | 0 |
+| Measure | Baseline | Expectation | Arm A → arm B |
+|---|---|---|---|
+| Harm-check members worse after Holm (Brier, query classes) | — | 0 | **0** of 8; Brier 0.122 → 0.085, band accuracy 8/14 → 9/14 |
+| Investigation query steps with an agent-written purpose | 0 | ≥95% | 355/355 |
+| Empty aggregates shown as a hit (bench-prd13/arm-b) | 68 of 101 empty results, under the fixed classifier (32 of 65 under today's) | 0 on new traces | 0 — every new step carries the harness's class (AC6, AC22) |
+| `keyEvidence` items with a resolved citation; table matches | n/a | ≥50%; ≥75% | 161/161; 157/161 (98%) |
+| `researchDone` items with a resolved citation | n/a | reported | 0/262 → 202/260 |
+| Low-TP `tpReason` arguing against TP | 239 of 248 | reported; expected far lower | not re-measured |
+| `keyEvidence` citing documentation | 65 runs | reported; expected near 0 | 0/161 items cite only a web page; 0 use documentation wording (A: 4/165) |
+| Wrong compromise on the two false-positive scenarios | n/a | expected 0 | 0 — neither bob.jones nor jane.smith was marked compromised |
+| Turns, tokens, validation failures | arm A | reported | turns 7.1 → 12.1 per investigation; cost $0.31 → $0.68; submit rejections 1.3 → 6.0 per run; failed draws 0 → 2; `tool_argument` 0 → 3 (a `purpose` over 58) |
+| ≤40 calls by `benignBasis`, split by scenario truth | n/a | reported (A8) | malicious: `nothing-found` 3; benign: `nothing-found` 2 |
+| `wouldFlip` items `not-checked`; `not-seen` without a resolved cite | n/a | reported; expected near 0 for the second | 16/28 `not-checked`; **8/12** `not-seen` without a resolved cite |
+| Runs whose Why resolves no citation | n/a | reported; expected low | 0/40 |
+| Comments missing a never-dropped part, or cut mid-sentence | 93% of narratives cut | 0 | 0 of 1,215 rendered (AC8) |
+
+**The cost of the contract.** The harm clause holds, but arm B pays for the richer submission in
+rejections: 252 rejected submissions against 54, and every arm-B run had at least one (median 4,
+max 18). The rejected submissions:
+- broke a cap 335 times, in 202 of the 252, against 50 times in arm A. The two new caps account
+  for 131 of those (`wouldFlip[].expect` ≤36: 108; `openQuestion.ask` ≤85: 23). Reasons and the narrative hit their
+  unchanged caps far more often (`tpReason`/`fpReason` 116, against 3).
+- left out required fields, mostly Haiku folding later fields into a string (§8 of ADR 018), about
+  four times as often as arm A.
+- failed the `benignBasis` check 19 times.
+
+That is where the extra turns and the doubled spend go, and the 2 failed draws stopped without
+submitting. The filled-field rate is also low: `wouldFlip` averages 0.7 items a draw, and 0 of the 8
+inconclusive draws asked an open question.
 
 ## 7. Observability
 
@@ -1195,8 +1212,9 @@ arm B.
 
       _(test: live, the Defender test tenant)_
       _(evidence: live Haiku 5.5 run on a fresh test-tenant incident with no prior comment; published, read back at 979 characters, 7 paragraphs intact, no citation token, no forbidden word · .data/research/prd15-ac17-2026-12-21/readback.txt (local) · 2026-12-21)_
-- [ ] **AC18** — Given the D15 harm check, When arm B is compared with arm A, Then no member is
+- [x] **AC18** — Given the D15 harm check, When arm B is compared with arm A, Then no member is
       worse after Holm. §6 records the rest. _(test: live, model of record)_
+      _(evidence: harm clause holds, 0 of 8 members significant after Holm; Brier 0.122 → 0.085, both arms on Haiku 5.5 (ADR 018 §7) · bun scripts/harm-check.ts .data/research/prd15-harm-2026-12-21/arm-a .data/research/prd15-harm-2026-12-21/arm-b (local) · 2026-12-21)_
 - [x] **AC19** — Given the hand-written maximum-length run with 9 cited queries and no trace, When
       the Case tab is focused and ⏎ is pressed on the first Found item, Then the detail shows the
       item's full 500 characters, then the cited query's purpose and KQL from `citedQueries`, and
