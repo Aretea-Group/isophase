@@ -70,3 +70,15 @@ export {
   type Lean,
 } from "./assessment.ts";
 export { CITATION_TOKEN, citationIds, stripCitations } from "./citations.ts";
+export {
+  alertDayOf,
+  digestLine,
+  digestOf,
+  formatWindow,
+  stringLiterals,
+  stripComments,
+  windowRank,
+  type Digest,
+  type Window,
+} from "./digest.ts";
+export { checkCounts, lookedAtWindows } from "./looked-at.ts";
