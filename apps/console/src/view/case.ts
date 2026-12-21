@@ -696,7 +696,7 @@ export function toCaseView(input: CaseInput): CaseView {
         ...ordered.map((entity): Line => [
           { text: `  ${entity.value}` },
           {
-            text: `  ${entity.kind}${entity.state === undefined ? "" : ` · ${entity.state}`}`,
+            text: `  ${entity.kind}${hasRole(entity) ? ` · ${entityRole(entity)}` : ""}`,
             tone: "dim",
           },
         ]),

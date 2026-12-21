@@ -31,8 +31,17 @@ const Summary = z.object({
     .array(z.object({ expect: z.string(), status: z.string(), cite: z.string().optional() }))
     .optional(),
   openQuestion: z.object({ ask: z.string(), who: z.string() }).optional(),
+  // `role` since PRD-15 §12 A6; `state` on artifacts written before it. Both optional, both kept:
+  // requiring `state` made every new run unreadable, and an undeclared `role` would be stripped.
   entities: z
-    .array(z.object({ value: z.string(), kind: z.string(), state: z.string() }))
+    .array(
+      z.object({
+        value: z.string(),
+        kind: z.string(),
+        role: z.string().optional(),
+        state: z.string().optional(),
+      }),
+    )
     .optional(),
 });
 

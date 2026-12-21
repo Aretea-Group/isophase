@@ -1124,3 +1124,49 @@ when("PRD-15 build review — a cited web step", () => {
     }
   });
 });
+
+describe("PRD-15 §12 A6 — a run written with entity roles", () => {
+  /**
+   * The console's own schema still required `state` after A6 renamed it, so every new run with
+   * entities read as unreadable; every fixture predated A6, so no test loaded one (build review).
+   */
+  test("it is readable, keeps each role, and shows roles on the row and in the detail", async () => {
+    const root = await mkdtemp(join(tmpdir(), "prd15-roles-"));
+    const runId = "01a2f333-0000-7000-8000-0000000000ee";
+    const alertId = "cccccccc-4444-4444-4444-444444444444";
+    try {
+      const run = phase3Run(runId, alertId) as { results: { summary: Record<string, unknown> }[] };
+      const summary = run.results[0]?.summary;
+      if (summary === undefined) throw new Error("phase3Run has no summary");
+      summary["entities"] = [
+        { value: "198.51.100.42", kind: "ip", role: "source" },
+        { value: "srv-dc01", kind: "host", role: "affected" },
+        { value: "jliu", kind: "account", role: "involved" },
+      ];
+      const path = join(root, `${runId}.json`);
+      await Bun.write(path, JSON.stringify(run));
+
+      const artifact = await readRun(path);
+      if ("issue" in artifact) throw new Error(`unreadable: ${artifact.issue}`);
+      const result = artifact.results[0];
+      if (result === undefined) throw new Error("no result");
+      expect(result.summary?.entities?.map((entity) => entity.role)).toEqual([
+        "source",
+        "affected",
+        "involved",
+      ]);
+
+      const view = toCaseView({ result, live: false, width: 68, expanded: new Set() });
+      const row = view.rows.find((candidate) => candidate.key === "entities");
+      expect(row?.lines.map(lineText).join(" ")).toMatch(
+        /srv-dc01 affected · 198\.51\.100\.42 source/,
+      );
+      const detail = (row?.detail ?? []).map(lineText).join("\n");
+      expect(detail).toContain("host · affected");
+      expect(detail).toContain("ip · source");
+      expect(detail).not.toMatch(/compromised|attacker-controlled/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
