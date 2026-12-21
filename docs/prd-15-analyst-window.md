@@ -24,10 +24,39 @@ this revision, which found nothing blocking. All five major findings and all fiv
 applied. They covered:
 - Looked at's width, which gave it a third line;
 - telling unresolved citations from queries that were not kept;
-- outcome marks on every link;
+- outcome words on every link;
 - reporting and gating of the `benignBasis` check;
 - failed windows;
 - the console reader.
+
+Rendered 2026-12-21. Eleven frames were drawn at 120×32 from real lab runs and traces, in the
+console's palette:
+- one alert of each call type;
+- today's run;
+- the live state;
+- the maximum-length fixture;
+- both ⏎ details;
+- both Investigation variants.
+
+The render pass changed the design:
+- outcome words replace glyph marks;
+- Likely benign is drawn neutral;
+- "Still open" replaces "Open ?";
+- Alert line 2 drops the tactic when it is too long;
+- entity values are shortened in the middle rather than capped at 32;
+- "not queried" skips app entities;
+- one shared window formatter serves both tabs.
+
+It also found two measured defects:
+- the digest left 18% of runs without a window;
+- the classifier counts 349 empty results as `ok`.
+
+An independent review of the render-pass changes found two blocking and two major issues, all
+applied:
+- Looked at's counts come from the re-classified trace, not from old artifact counters;
+- the comment's Compromised line shortens values;
+- "not queried" uses an exclusion matching Sentinel's entity types;
+- the window rules are ordered and complete.
 
 Awaiting build approval.
 **Depth:** Deep. The PRD:
@@ -233,7 +262,7 @@ The Case tab therefore shows:
 
   | Tab | ↑/↓ | ⏎ | `g` | esc |
   |---|---|---|---|---|
-  | **Case** | Moves between the rows: Alert, Entities, Looked at, Why, Against, Would flip, Open ?, each Found item, each Did item, "What happened" and "Why the alert fired". | On a collapsed section, toggles it. On Looked at, opens its detail: every query step's window and source, the full counts and every entity not queried. On any other row, opens the row's detail: its full text, then each query it cites (purpose, source, outcome, window and KQL, from the trace or from `citedQueries`). | On a row that cites a step, switches to Investigation with the first cited step selected. Without a trace, does nothing. | Returns from the detail. |
+  | **Case** | Moves between the rows: Alert, Entities, Looked at, Why, Against, Would flip, Still open, each Found item, each Did item, "What happened" and "Why the alert fired". | On a collapsed section, toggles it. On Looked at, opens its detail: every query step's window and source, the full counts and every entity not queried. On any other row, opens the row's detail: its full text, then each query it cites (purpose, source, outcome, window and KQL, from the trace or from `citedQueries`). | On a row that cites a step, switches to Investigation with the first cited step selected. Without a trace, does nothing. | Returns from the detail. |
   | **Investigation** | Selects a step; the selection is always scrolled into view. | Opens today's `callDetail` for the step. | — | Returns from the detail. |
   | **Raw** | Today's Transcript behaviour. | Today's Transcript behaviour. | — | Today's Transcript behaviour. |
 
@@ -248,13 +277,18 @@ The Case tab therefore shows:
     Case.
 - **D3 — The Case layout, for a 68-column usable width.** The first screen holds, top to bottom,
   with exactly three blank rows (marked ◦):
-  1. **Alert**, at most 2 lines: the alert title, `rule severity <S>`, the incident time, and the
-     tactic and technique.
+  1. **Alert**, 2 lines. Line 1 is the alert title, clamped with "…". Line 2 is `rule severity <S>
+     · <incident time> · <tactic> <technique>`. When line 2 does not fit, the tactic drops and the
+     technique id stays. On the avsvmcloud run, line 2's value needed 68 columns against the
+     56-column text column. Line 2 shows the incident start time only, and with several
+     techniques, the first. If it still does not fit, it is clamped with "…".
   2. **Asset**, 1 line.
   3. **Entities**, at most 3 lines. Entities are packed into lines in order: compromised first,
-     then attacker-controlled, then the rest. Each entity is its value followed by its state. When
-     they do not fit, the last line ends "+k more", or reads only "+k more" if nothing else fits
-     beside it.
+     then attacker-controlled, then the rest. Each entity is its value followed by its state, with
+     `targeted-only` shown as `targeted`. A
+     value longer than 36 columns is shortened in the middle with "…", and ⏎ shows it in full.
+     When the entities do not fit, the last line ends "+k more", or reads only "+k more" if
+     nothing else fits beside it.
   4. **Looked at**, at most 3 lines: the windows queried, the check counts, and any entity no
      query names (D17).
   5. ◦
@@ -263,18 +297,43 @@ The Case tab therefore shows:
   8. **Why**: the leading side's reason, at most 4 lines.
   9. **Against**: the other side's reason, at most 2 lines.
   10. **Would flip**: the `wouldFlip` items, one line each, at most 3. Each line is
-      `· <expect>`, with its status right-aligned in the link column: `not seen qN ▸`,
-      `not seen qN` when the step is not kept, `not seen uncited`, or `not checked`. The id takes
-      D17's outcome mark.
-  11. **Open ?**: `<who>: <ask>`, at most 2 lines.
+      `· <expect>`, with its status right-aligned in the link column:
+      - `not seen qN ▸`: the cited query returned data, and the observation was not in it;
+      - `empty qN ▸` or `truncated qN ▸`: the cited query returned nothing, or was cut (D17);
+      - `not seen qN`, without ▸, when the step is not kept;
+      - `not seen uncited`;
+      - `not checked`.
+  11. **Still open**: `<who>: <ask>`, at most 2 lines. The label is "STILL OPEN"; "OPEN ?" read
+      as a typo in the render.
   12. ◦
   13. **Found**: the first evidence item, at most 2 lines, absence line included (D17).
 
-  A clamped row ends in "…", and ⏎ shows it in full (D2). Values sit in a 56-column text column
-  beside a 12-column label gutter. Why, Against and each Found and Did row carry the ids of the
-  steps they cite (D11). An id whose step came back empty or truncated carries a mark, `q11∅` or
-  `q5≈`, on every row (D17). On a run that records `citations`, a Why, Against or Found row that
-  resolves no citation reads `uncited` in the link column instead (D17).
+  A clamped row ends in "…", and ⏎ shows it in full (D2). Labels are upper case in the label
+  colour, as in today's verdict view. Values sit in a 56-column text column beside a 12-column
+  label gutter. Why, Against and each Found and Did row carry the ids of the steps they cite (D11).
+  The ids are right-aligned on the row's last line. When they do not fit beside the text, the last
+  words move down a line rather than leaving the ids alone on a line.
+
+  In the link column of Why and Against, an id whose step came back empty or truncated is
+  followed by the word, never a glyph. The rule:
+  - plain ids come first;
+  - then ` · `, then each group of empty or truncated ids followed once by its word, for example
+    `q3 · q4 empty ▸`;
+  - when every id is empty, there is no separator: `q6 q11 q12 empty ▸` means all three were
+    empty.
+
+  On Found and Did rows those ids move to the absence line instead (D17). A `∅` mark was tried and rejected,
+  because in a terminal font `q4∅` reads as "q40". On a run that records `citations`, a Why,
+  Against or Found row that resolves no citation reads `uncited` in the link column instead
+  (D17).
+
+  The selected row has a faint background band and a bar in the indent, and its label turns
+  bright. The call's colour follows its direction:
+  - True positive: red;
+  - False positive and Benign positive: green;
+  - Undetermined: amber;
+  - Likely benign — nothing malicious found: neutral bold. It rests on absence, so it does not
+    borrow the benign green, the colour analysts over-trust (§1).
 
   At 41–59 the label is Undetermined. Why and Against become **Malicious** (`tpReason`) and
   **Benign** (`fpReason`), at most 3 lines each, so neither side gets more room.
@@ -291,14 +350,18 @@ The Case tab therefore shows:
     - then the alert's `compromisedEntity`;
     - otherwise the line is omitted.
   - **Looked at** keeps what its sources supply (D17), and is omitted when they supply nothing.
-  - **Would flip** and **Open ?** are omitted.
+  - **Would flip** and **Still open** are omitted.
   - **Step links**, absence lines and `uncited` are absent.
 
   A step link the run cannot resolve renders as "not kept". That happens for an untraced run when
   the citation is beyond the 8 cited queries kept.
 
-  While a run is live, AGENT SAYS reads `INVESTIGATING · N steps · latest: <asked>`, cut to one
-  line with "…", Looked at grows with the trace, and "Why the alert fired" is expanded.
+  While a run is live:
+  - AGENT SAYS reads `INVESTIGATING · N steps · latest: <asked>`, cut to one line with "…";
+  - Looked at grows with the trace;
+  - "Why the alert fired" is expanded;
+  - a dim line under it reads "Each check appears on the Investigation tab as it runs. ]";
+  - the run list shows the running row's ● and leaves its label column blank.
 
   The run list (pane [2]) shows the D9 label's short form (`FP`, `BP`, `NF`, `TP`, `?`) in place
   of `TP n%`. The help overlay spells out each short form.
@@ -316,7 +379,19 @@ The Case tab therefore shows:
   - **The submit step** reads `submitted — <D9 label>`.
 
   The outcome class is `classifyQueryOutcome`, which counts a `count()` of 0 as `zero_rows` and
-  shows it as `empty`. The class reaches the console in one of two ways:
+  shows it as `empty`.
+
+  Phase 1 fixes one gap in it. A `summarize` without `by` that matched nothing returns one row such
+  as `[0, [], [], null]`, and today only `0`, `null`, `""` and `"0"` count as empty cells, so
+  that row is classed `ok`. The fix counts `[]` and `{}` as empty too.
+  - Measured 2026-12-21 over the 3,536 stored query steps: 349 move from `ok` to `zero_rows`.
+    That is 30% of all empty results.
+  - One of them is the srv-dc01 run's SecurityEvent check, which the agent itself reported as
+    zero rows.
+  - Both classes are successes, so no harm-check member changes (`harm-check.ts:206` gates only
+    `isFailure` classes).
+  - `coverage-bench`'s `zero_rows` and "wasted" figures rise, so a before/after comparison must
+    re-classify both sides. The class reaches the console in one of two ways:
   - **New traces:** the harness emits a `query_step { toolCallId, outcome, citationId? }` event for
     every query call, including engine errors and argument-validation failures. A thrown tool
     reaches Pi as `details: {}`, so `details` cannot carry the class. The event is harness-owned
@@ -332,9 +407,9 @@ The Case tab therefore shows:
 
   | Field | Proposed cap | Lines |
   |---|---|---|
-  | `wouldFlip[].expect` | 36 | 1 each, ≤3 items: `· ` (2) + 36 + a 2-column gap + a 16-column status = 56. The widest statuses are `not seen uncited` (16) and `not seen q12≈ ▸` (15) |
+  | `wouldFlip[].expect` | 36 | 1 each, ≤3 items: `· ` (2) + 36 + a 2-column gap + a 16-column status = 56. The widest statuses are `not seen uncited` (16) and `truncated q12 ▸` (15) |
   | `openQuestion.ask` | 85 | ≤2, after a `<who>: ` prefix of up to 13 |
-  | entity `value` | 32 | at worst one entity per line: 32 + a space + `attacker-controlled` (19) = 52 |
+  | entity `value` | 128 | the view shortens values over 36 columns in the middle, so at worst one entity per line: 36 + a space + `attacker-controlled` (19) = 56. A 32 cap would have cut ordinary lab UPNs: `adelev@m365x816222.onmicrosoft.com` is 34, `VadimJ@buildseccxpninja.onmicrosoft.com` 39 |
   | `purpose` | 58 | its own step line: 68 columns less the 10-column indent |
 
   The wrapped caps leave about 10 columns per line for word wrap, so a capped field never wraps
@@ -483,6 +558,9 @@ The Case tab therefore shows:
 
   - The Compromised line never falls back to the alert's `compromisedEntity`: on a false positive,
     that would name the user as compromised.
+  - On the Compromised line, each value is shortened in the middle to 48 characters, and values
+    that do not fit end the line with "+k more". An entity value may be 128 characters with no
+    word boundary, so the sentence-or-word rule alone would leave only `Compromised: …`.
   - With the marker (≤54), the parts total at most about 960 characters.
   - The rest drops from the bottom up:
     1. the narrative, which ADR 013 §8 kept and this amends;
@@ -536,10 +614,16 @@ The Case tab therefore shows:
   - **Discards and hashes:** pilot runs are discarded. The condition is fixed after the pilot. A
     missed gate gets one revision and a re-pilot, and a second miss escalates.
   - **Merging:** if the harm check fails, Phases 2–4 do not merge, and Phase 1 stands.
-- **D17 — What was checked: Looked at, absence lines, and `uncited`.** The console derives all
+- **D17 — What was checked: Looked at, outcome words, absence lines, and `uncited`.** The console derives all
   three from query text, outcome classes and citations, never from result rows (AGENTS.md §10).
   - **Looked at, line 1:** the distinct `<window>` values of the query steps that did not fail,
-    in the D4 digest's format, in first-seen order, `any time` included.
+    formatted by the shared window rules in §4.3 and deduplicated after formatting. Widest first,
+    because the widest window says how far the agent looked:
+    1. `any time`;
+    2. `from …` and `until …`;
+    3. bounded windows and `last Nd`, by span, longest first, with ties in first-seen order;
+    4. `time filter`;
+    5. `unparsed`.
     - A failed step's window was not looked at, so it is left out; line 2 counts it.
     - A step the digest cannot read contributes `unparsed` once.
     - The line is cut with "+k more".
@@ -549,22 +633,37 @@ The Case tab therefore shows:
   - **Looked at, line 2:** `N checks · E empty · F failed · T truncated`.
     - `F failed` always shows; `E` and `T` show only when non-zero. Even with three-digit counts
       the line is at most 51 columns.
-    - The counts come from the artifact's `queryOutcomes`, or from the trace's classes when the
-      artifact has none. Without either, line 2 is omitted. Empty is `zero_rows` (shown as
-      `empty`, as in D4), and failed is `isFailure`.
+    - With a trace, the counts come from the trace's steps, classified by the console's data
+      layer with the fixed classifier (D4). Without a trace, they come from the artifact's
+      `queryOutcomes`.
+    - Without either, line 2 is omitted. Empty is `zero_rows` (shown as `empty`, as in D4), and
+      failed is `isFailure`.
+    - The trace comes first because every artifact written before Phase 1 recorded its counts
+      with the old classifier. The srv-dc01 artifact records `{ok: 8, wildcard_argument: 2}`,
+      where its trace classifies to one `empty`. Those artifacts keep their recorded counts.
+      PRD-13's guarantee that the artifact and `scripts/query-outcomes.ts` count a run the same
+      way (`query-outcomes.ts:6-13`) holds for runs written after the fix. ADR 018 records this.
   - **Looked at, line 3:** only with a trace, and only when some entity on the Entities line is
-    named by no query. It reads `not queried: <values>`, cut at a value with "+k more".
+    named by no query. It reads `not queried: <values>`. Each value is shortened in the middle to
+    32 columns, so at least one value always fits, and the line is cut at a value with "+k more".
+    - Every entity counts except those of kind `app`, `cloud-application` or `other`. Their
+      values are product names, never query literals: the captured run's alert entity "Amazon Web
+      Services" would otherwise read as not queried on every AWS run.
+    - Older runs take Sentinel's entity types from the transcript. The arm-b traces carry
+      `account`, `ip`, `cloud-application`, `host`, `file`, `url`, `mailbox`, `mail-message` and
+      `filehash`, so the rule is an exclusion and not a list of kinds to keep.
     - A query names an entity when one of the query's string literals (double- or single-quoted,
       anywhere in the raw text, whether or not the digest can read the query) is at least 4
       characters long, and either contains the value or is contained in it, case-insensitively.
       For example, `"bob.jones"` names `bob.jones@corp.com`.
     - Literals come from query text only, never from results.
-  - **Outcome marks:** wherever an id shows (Why, Against, Found, Did, Would flip), a step classed
-    `zero_rows` shows as `q11∅`, and one classed `truncated` as `q5≈`. The help overlay explains
-    both marks.
-  - **Absence line:** a Found or Did row that cites a step classed `zero_rows` or `truncated` also
-    gets one dim last line, which spells out the mark with the window, for example
-    `q11 empty · 16:39–24:00`.
+  - **Outcome words:** wherever an id shows, a step classed `zero_rows` is followed by `empty`,
+    and one classed `truncated` by `truncated` (D3). In Would flip the word leads: `empty q4 ▸`.
+    This keeps "the query returned nothing" apart from "the query returned data, and the
+    observation was not in it" (`not seen`). The two are the typed absence the research asks for.
+  - **Absence line:** on a Found or Did row, the ids of empty or truncated steps leave the link
+    column for one dim last line that adds the window, for example `q4 empty · 22:45–01:00`,
+    with ▸ right-aligned in the link column.
     - It is cut with "+k more" when several such steps are cited.
     - It counts inside the row's clamp, so the first Found item's text drops to 1 line when it
       has one.
@@ -604,8 +703,16 @@ The Case tab therefore shows:
   and result text (*checked 2026-12-20*: 13 `tool_execution_end` events on the bob.jones trace).
   A failed call carries `details: {}`, which is why D4 adds a harness `query_step` event, and why
   the console classifies older traces itself.
-- **A7** — The D4 digest gives distinct, non-blank "asked" lines on older traces. *Checked
-  2026-12-21* on the captured bob.jones trace: 11 query steps, 11 distinct digests.
+- **A7** — The D4 digest gives distinct, non-blank "asked" lines on older traces, and a window on
+  almost every run. *Checked 2026-12-21*:
+  - On the captured bob.jones trace: 11 query steps, 11 distinct digests.
+  - Over all 356 stored traces (3,066 successful query steps in 284 runs), with a Python model of
+    the §4.3 rules:
+    - As first written (no `let`, only `TimeGenerated`/`Timestamp`): 14% of steps unparsed, and
+      52 runs (18%) with no window at all. In the avsvmcloud run every query opens
+      `let t=datetime(…);`, so its Looked at would have read only `unparsed`.
+    - With the scalar-`let` and any-datetime-column rules: 1% unparsed (mostly `union`), and 4 runs
+      without a window.
 - **A8** — The model picks `nothing-found` when it has no positive benign evidence, rather than
   defaulting to `authorised-activity` or `rule-misfire`. This is not gated. D14 reports the split
   by scenario truth, and Phase 4 records it in §6. If the split shows no use of `nothing-found`,
@@ -615,45 +722,65 @@ The Case tab therefore shows:
 
 **Case tab.** The usable width at 120×32 is 68 columns.
 
-On a Phase-3 run (bob.jones; the agent's wording is illustrative). The rows down to the first
-Found item are the first screen; Open ? is absent because this run has no open question. Against
-cites nothing, so it reads `uncited`. q11 came back empty, so it reads `q11∅` wherever it is
-cited, and the last Did item, which rests on it, carries an absence line.
+On a Phase-3 run of the srv-dc01 ransomware alert (agent wording illustrative). Looked at, the
+outcomes and the not-queried entities come from the real trace. The rows down to the first Found
+item are the first screen, 24 rows here. Would flip is selected.
 
 ```text
-Alert       AWS console sign-in · rule severity MED
-            2026-12-15 16:39Z · InitialAccess T1078.004
-Asset       bob.jones
-Entities    mirage COMPROMISED · 198.51.100.42 attacker-controlled
-            bob.jones clean · 203.0.113.50 clean
-Looked at   any time, 16:00–17:00, 16:39–24:00, Dec 14–17
-            11 checks · 1 empty · 0 failed
+ALERT       Ransomware behavior: vssadmin delete shadows
+            rule severity HIGH · 2026-12-11 23:01Z · Impact T1486
+ASSET       srv-dc01
+ENTITIES    srv-dc01 targeted · jliu unknown
+            188.21.237.101 unknown
+LOOKED AT   any time, Dec 11–12, 22:45–01:00
+            10 checks · 1 empty · 2 failed
+            not queried: jliu, 188.21.237.101
 
-AGENT SAYS  Benign positive — authorised activity
+AGENT SAYS  Likely benign — nothing malicious found
 
-Why         The sign-in used MFA from the only address bob.jones
-            has ever used, his other four calls only read, and
-            nothing followed the sign-in.               q4 q9 q11∅ ▸
-Against     A successful console sign-in from an external
-            address, which the rule exists to catch.         uncited
-Would flip  · a write or IAM call by bob.jones         not seen q7 ▸
-            · a bob.jones session without MFA          not seen q9 ▸
-            · bob.jones activity from another IP         not checked
+WHY         Falcon blocked and killed the vssadmin process before it
+            ran, and srv-dc01 stayed online and uncontained
+            afterwards.                                      q3 q5 ▸
+AGAINST     jliu ran vssadmin delete shadows /all /quiet on a domain
+            controller, a standard ransomware step.             q3 ▸
+WOULD FLIP  · shadow or backup deletes elsewhere         not checked
+            · jliu sign-in from 188.21.237.101           not checked
+            · srv-dc01 logon or process events            empty q4 ▸
+STILL OPEN  asset-owner: Was a shadow-copy cleanup scheduled on
+            srv-dc01 that night?
 
-Found     ▶ · ConsoleLogin 16:39Z from 203.0.113.50, MFA=true,  q4 ▸
-              Success
-            · bob.jones has 5 events ever: the sign-in plus     q9 ▸
-              Describe*/Get*
-            · the hour's CreateUser, StopLogging, DeleteTrail   q7 ▸
-              were mirage
+FOUND       · CrowdStrikeDetections: jliu ran vssadmin delete
+              shadows /all /quiet at 23:01Z; Blocked and…       q3 ▸
+            · CrowdStrikeHosts: srv-dc01 status normal, not
+              contained, last seen 23:48Z                       q5 ▸
+            · SecurityEvent: no srv-dc01 events around the alert
+              q4 empty · 22:45–01:00                               ▸
 
-Did         · pulled the alert and other alerts for bob.jones   q3 ▸
-            · listed every bob.jones event in the alert hour    q4 ▸
-            · looked for bob.jones activity after the sign-in q11∅ ▸
-              q11 empty · 16:39–24:00
-▸ What happened
-▸ Why the alert fired
+DID         · checked Falcon alerts and detections for srv-dc01 in
+              the alert window                               q1 q3 ▸
+            · looked for Windows events on srv-dc01 around the alert
+              q4 empty · 22:45–01:00                               ▸
+
+▸ WHAT HAPPENED
+▸ WHY THE ALERT FIRED
 ```
+
+The real run called this 15% "false positive". Its reasons leaned on CrowdStrike's own
+`false_positive` status, which D7 counts as context, and on the SecurityEvent check, which the
+current classifier calls `ok` (D4's fix makes it `empty`). The frame shows what a T2 would
+challenge:
+- the two flip conditions nobody checked;
+- the two entities no query named;
+- the two failed checks.
+
+Rendered mockups of this and ten other frames are kept locally in
+`.data/research/prd15-mockups-2026-12-21/`. They cover:
+- one alert of each call type;
+- today's run with its Phase 1 fallbacks;
+- the live state;
+- the maximum-length fixture;
+- both ⏎ details;
+- both Investigation variants.
 
 On today's captured run, the same tab shows:
 - Why and Against from `fpReason` and `tpReason`;
@@ -661,7 +788,7 @@ On today's captured run, the same tab shows:
 - Looked at from the trace: the windows of its 11 query steps, the classifier's counts, and any
   alert entity no query names;
 - Found and Did from `keyEvidence` and `researchDone`, without links, absence lines or `uncited`;
-- no Would flip and no Open ?.
+- no Would flip and no Still open.
 
 **Investigation tab** (each step takes two lines). On the captured run, from the D4 digest:
 
@@ -690,9 +817,9 @@ general KQL parser. When a rule cannot apply, it falls back to the raw text.
 
 | Part | Rule |
 |---|---|
-| Parse | Strip comments, then split the query on top-level `\|`. The first stage must be a bare table name. A leading `let`, `union`, `search` or anything else makes the query unparseable: the raw text, truncated. |
-| Time predicates | Predicates in `where` stages on `TimeGenerated` or `Timestamp`: `between (datetime(a) .. datetime(b))`, `>`/`>=`/`<`/`<=` against `datetime(x)`, and `> ago(d)`. They are taken out of the filters and rendered as `<window>`. |
-| `<window>` | Both bounds on one UTC day: `HH:MM–HH:MM`, where an end of `00:00` the next day or `23:59:59` reads `24:00`. A whole day (`00:00–24:00`): `Mon D`. Several whole days: `Mon D–D`, or `Mon D–Mon D` across months. Any other span: `Mon D HH:MM–Mon D HH:MM`. `ago(7d)`: `last 7d`. One bound only: `from …` or `until …`. A time predicate of another form: `time filter`. No time predicate: `any time`. |
+| Parse | Strip comments, then split the query into `;`-separated statements and the last statement on top-level `\|`. Leading statements may only be scalar `let`s: `let x = datetime(…)`, `let x = ago(…)`, or a quoted string or number. Their names are substituted where they are used, including `x ± <timespan>`. The first stage must then be a bare table name. A tabular `let`, `dynamic(…)`, `union`, `search` or anything else makes the query unparseable: the raw text, truncated. |
+| Time predicates | The window comes from the first column, in query order, that a `where` stage compares with a datetime. Predicates on any other datetime column stay filters (`<column> filter`). The column's predicates: `between (<dt> .. <dt>)` and `>`/`>=`/`<`/`<=` against `<dt>`, where `<dt>` is `datetime(x)` or a substituted `let` with an optional `± <timespan>`; and `> ago(d)`. The column need not be `TimeGenerated` or `Timestamp`: lab tables use `CreatedDateTime` and others. They are taken out of the filters and rendered as `<window>`. |
+| `<window>` | One formatter, shared with Looked at (D17). The rules apply in order: (1) An end of `23:59:59` counts as the next midnight. (2) Whole days: `Mon D`, `Mon D–D`, or `Mon D–Mon D` across months. (3) A span under 24 hours that starts on the alert's UTC day: `HH:MM–HH:MM`. An end at midnight reads `24:00`, and an end past midnight reads as its clock time (`22:45–01:00`). (4) A span under 24 hours on another day: `Mon D HH:MM–HH:MM`. (5) A span of 24 hours or more that is not whole days: the days it touches (`Jul 16–18`); ⏎ shows the exact KQL. (6) `ago(7d)`: `last 7d`. (7) One bound only: `from Mon D HH:MM` or `until Mon D HH:MM`. (8) A time predicate of another form: `time filter`. (9) No time predicate: `any time`. The alert's day is that of `alert.startTimeUtc`, else `alert.timeGenerated`. With no alert time, rule 3 does not apply, and every window carries its date. |
 | `<filters>` | For each remaining `where` predicate, its literal operands: double- or single-quoted strings, numbers and booleans. Each is cut to at most 14 characters including the "…". An `in`/`in~`/`!in` list renders `<column> in N values`, with N counted by parsing the list. A predicate with no literal renders `<column> filter`. A predicate's own `and`/`or` is kept, and separate `where` stages join with ` and `. With no `where` predicate left: `all events`. |
 | `<shaping>` | The last stage whose operator is not `where`, `order`, `sort`, `take`, `limit`, `top` or `extend`. `summarize … by a, b` renders `summarize by a, b`, with `bin(col, 1h)` written `col/1h`. `project` renders `project N cols`. `count` stays `count`. With no such stage, the ` → <shaping>` part is omitted. |
 | Line | `[<window>] <filters> → <shaping>`, cut to 58 columns with "…". |
@@ -752,7 +879,9 @@ this run's own calls.
 
 - builds the three tabs and the D2 key model, and renames pane [3];
 - builds the full D3 Case layout, with its fallbacks, and the run list's short label;
-- builds D17: Looked at, outcome marks, absence lines and `uncited`;
+- builds D17: Looked at, outcome words, absence lines and `uncited`;
+- fixes `classifyQueryOutcome`'s empty-cell rule and adds the shared window formatter and the
+  scalar-`let` digest rules (D4, §4.3);
 - widens the console's own run reader (`apps/console/src/data/runs.ts:17-54`) to the result's
   `queryOutcomes`, `citations` and `citedQueries` and the summary's D8 fields, all optional. Zod
   drops unknown keys today, so the Phase 1 fixtures would otherwise render nothing new. This
@@ -767,12 +896,12 @@ this run's own calls.
 - adds two console fixtures:
   - one bob.jones lab run with its trace, captured from `.data/bench-prd13/arm-b` with its date
     beside it. This is Training Lab data only, never the company world.
-  - one hand-written maximum-length run that carries every Phase 2 field: 8 entities × 32
+  - one hand-written maximum-length run that carries every Phase 2 field: 8 entities × 128
     characters, a 500-character first evidence item, 600-character reasons, 3 `wouldFlip` items
     at 36 characters, every other field at its cap, and 9 cited queries. One of them is
     `zero_rows`, and the first evidence item cites it.
 
-*Exit:* AC1–AC8 and AC19–AC21 green, and `bun run check` green. `promptHash` and `submissionHash` are
+*Exit:* AC1–AC8 and AC19–AC22 green, and `bun run check` green. `promptHash` and `submissionHash` are
 unchanged.
 This phase may merge on its own.
 
@@ -811,7 +940,7 @@ arm B.
 |---|---|---|
 | Harm-check members worse after Holm (Brier, query classes) | — | 0 |
 | Investigation query steps with an agent-written purpose | 0 | ≥95% |
-| Empty aggregates shown as a hit (bench-prd13/arm-b) | 32 of 65 empty results | 0 on new traces |
+| Empty aggregates shown as a hit (bench-prd13/arm-b) | 68 of 101 empty results, under the fixed classifier (32 of 65 under today's) | 0 on new traces |
 | `keyEvidence` items with a resolved citation; table matches | n/a | ≥50%; ≥75% |
 | `researchDone` items with a resolved citation | n/a | reported |
 | Low-TP `tpReason` arguing against TP | 239 of 248 | reported; expected far lower |
@@ -884,10 +1013,11 @@ arm B.
       - Why and Against stop at 4 and 2 lines ending in "…".
       - The first Found item takes 2 lines: 1 line of text ending in "…", then its absence line.
       - Would flip shows 3 one-line items with their statuses right-aligned, one of them
-        `not seen uncited`, and Open ? fits in 2 lines without a clamp.
+        `not seen uncited`, and Still open fits in 2 lines without a clamp.
 
       The fixture holds:
-      - 8 entities × 32 characters, three of them `attacker-controlled`;
+      - 8 entities × 128 characters (the D5 cap), three of them `attacker-controlled`, each
+        shortened in the middle to 36;
       - 600-character reasons and a 500-character first evidence item;
       - `openQuestion.who: asset-owner`;
       - every D5 field at its cap.
@@ -897,7 +1027,7 @@ arm B.
       - at 50%, where the Malicious and Benign rows stop at 3 lines each.
 
       A third render adds a hand-written trace to the same run. It has 120 checks, with empty,
-      failed and truncated all non-zero, and three 32-character entities that no query names.
+      failed and truncated all non-zero, and three 128-character entities that no query names, which line 3 shortens to 32 each.
       Looked at then takes 3 lines, and the block fills the 26 rows exactly.
 
       _(test: e2e, OpenTUI test renderer)_
@@ -987,7 +1117,7 @@ arm B.
       - a Found row citing a `zero_rows` step carries `qN empty · <window>`, read from
         `citedQueries[].outcome` and the digest of its KQL;
       - an Against with no resolved citation reads `uncited`;
-      - Looked at line 1 ends `(cited only)`, and line 2 has no "not queried" part;
+      - Looked at line 1 starts `cited only: `, and there is no "not queried" line 3;
       - ⏎ on Why, or on a Found or Did row, opens a detail with the full text and each cited query's
         purpose and KQL;
       - a link to a 9th cited query reads "not kept";
@@ -1019,6 +1149,8 @@ arm B.
       - every URL is defanged;
       - no attacker-controlled entity is on the Compromised line;
       - with no `compromised` entity, there is no Compromised line;
+      - with three compromised 128-character values, the Compromised line shows the first value
+        shortened in the middle to 48 characters, then "+2 more", within 120 characters;
       - the call line reads `Agent's assessment: benign positive — authorised activity`, and
         with `benignBasis: nothing-found`, `Agent's assessment: likely benign — nothing malicious
         found`;
@@ -1046,7 +1178,7 @@ arm B.
       line matches its expected text exactly. The case list covers:
       - a within-day window;
       - a whole day with an exclusive `00:00` end;
-      - a window ending `23:59:59`;
+      - a window ending `23:59:59` mid-span, which reads as the next midnight;
       - several whole days, and across a month boundary;
       - a partial window across midnight;
       - `ago(7d)`, and an open-ended `>=`;
@@ -1057,9 +1189,23 @@ arm B.
       - `in~ ("a", "b")`, with a space after the comma;
       - `summarize … by bin(TimeGenerated, 1h), User`;
       - a trailing `take`;
-      - `let`, `union`, and non-KQL text, each falling back to raw text.
+      - `let t=datetime(…);` with `between (t-2h .. t+2h)`, and a string `let` used in a filter;
+      - a `CreatedDateTime` column compared with datetimes;
+      - a within-day window on the alert's day (no date) and on another day (with the date);
+      - a window ending past midnight (`22:45–01:00`), and a 48-hour span (`Jul 16–18`);
+      - a 24-hour span not on midnight (`t-12h .. t+12h`), which renders as the days it touches;
+      - the whole alert day as `00:00–24:00` and as `00:00–23:59:59`, both rendering `Mon D`;
+      - a run with no alert time, where every window carries its date;
+      - a query comparing `TimeGenerated` and `LastSeen` with datetimes, where the window comes
+        from `TimeGenerated` and `LastSeen` stays a filter;
+      - a tabular `let`, `dynamic(…)`, `union`, and non-KQL text, each falling back to raw text.
 
       The 11 query steps of the captured run are in the list too. _(test: unit)_
+- [ ] **AC22** — Given the classifier, When it classifies a successful `summarize` without `by`
+      whose one row is `[0, [], [], null]`, Then the class is `zero_rows`. A row `[0, ["a"]]` stays
+      `ok`, and a `summarize … by` with one zero row stays `ok`. Re-classifying the stored corpus
+      moves only `ok` to `zero_rows`, and the command prints the count. _(test: unit, plus the
+      corpus command)_
 - [ ] **AC21** — Given a trace whose alert entities include:
       - one value no query literal names;
       - one named only in a different case;
@@ -1069,8 +1215,11 @@ arm B.
       When the Case tab renders, Then:
       - Looked at line 3 reads `not queried: ` with the first value only;
       - a window whose only query failed is absent from line 1, and line 2 counts the failure;
-      - a `let` query contributes `unparsed` to line 1;
-      - an id whose step is `zero_rows` reads `q11∅` on every row that shows it;
+      - a `union` query contributes `unparsed` to line 1;
+      - a `cloud-application` alert entity ("Amazon Web Services") is never listed as not
+        queried, and a `mailbox` entity is;
+      - an id whose step is `zero_rows` reads `q11 empty` in a Why or Against link column,
+        `q11 empty · <window>` on a Found or Did absence line, and `empty q11` in Would flip;
       - ⏎ on Looked at lists every step's window and source and every unqueried entity;
       - the same run without its trace, but with `queryOutcomes`, shows only line 2;
       - a run with none of these sources omits Looked at.
