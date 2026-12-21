@@ -87,11 +87,28 @@ when("model picker on a short terminal", () => {
         const cursorRow = frame.split("\n").find((line) => line.includes("▸ openai/"));
         expect(cursorRow).toContain(`▸ openai/model-${String(at).padStart(2, "0")}`);
         expect(frame).toContain(`${at + 1} of ${MODELS.length}`);
+        // The last ↓ would leave the list for the confirm strip; stop on the last model.
+        if (at === MODELS.length - 1) break;
         setup.mockInput.pressArrow("down");
         // Each frame depends on the keypress before it, so these cannot run in parallel.
         // eslint-disable-next-line no-await-in-loop
         await settle();
       }
+
+      // ↑ moves the cursor inside the window before the window moves (build review): the
+      // full-height layout pass used to clamp the offset, so ↑ dragged the window instead.
+      const shown = (): string[] =>
+        setup
+          .captureCharFrame()
+          .split("\n")
+          .flatMap((line) => line.match(/openai\/model-\d\d/g) ?? [])
+          .filter((name, at, all) => all.indexOf(name) === at)
+          .toSorted();
+      const before = shown();
+      setup.mockInput.pressArrow("up");
+      await settle();
+      expect(shown()).toEqual(before);
+      expect(setup.captureCharFrame()).toContain("▸ openai/model-10");
       app.stop();
     } finally {
       setup.renderer.destroy();

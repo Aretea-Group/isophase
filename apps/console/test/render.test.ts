@@ -94,6 +94,13 @@ when("dashboard", () => {
     expect(output).toContain("MED");
     expect(output).toContain("2021-10-23");
     expect(output).toContain("SOC-FW-RDP");
+    // The config screen takes over [4], so pane [3] stays up there (build review).
+    setup.mockInput.pressKey("c");
+    await setup.renderOnce();
+    expect(frame()).toContain("[3] Alert");
+    setup.mockInput.pressKey("c");
+    await setup.renderOnce();
+    expect(frame()).not.toContain("[3] Alert");
     // The full tactic list lives in pane [3], which `3` brings back over the Case tab.
     setup.mockInput.pressKey("3");
     await setup.renderOnce();

@@ -181,7 +181,11 @@ export function toInvestigationView(input: InvestigationInput): InvestigationVie
       else {
         // Continuation lines hang under the first word, so the turn number stays the left edge.
         const hang = head.length + 3;
-        const wrapped = wrap(reasoning.replaceAll("**", "").replaceAll(/\s+/g, " "), width - hang);
+        // `wrap` returns nothing at width ≤ 0, which would drop the turn header with it.
+        const wrapped = wrap(
+          reasoning.replaceAll("**", "").replaceAll(/\s+/g, " "),
+          Math.max(1, width - hang),
+        );
         const shown = wrapped.slice(0, REASONING_LINES);
         if (wrapped.length > REASONING_LINES) {
           shown[REASONING_LINES - 1] = truncate(`${shown[REASONING_LINES - 1]} …`, width - hang);

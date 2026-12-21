@@ -1059,6 +1059,8 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
    */
   function caseFactsWanted(): boolean {
     if (state.focus === 3) return true;
+    // The config and help screens take over [4], so the facts are on screen nowhere else.
+    if (state.screen !== "dashboard") return true;
     return state.mainSource === "run" && state.tab !== "case";
   }
 
@@ -1268,14 +1270,24 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     if (composing && state.compose !== undefined) {
       const overlayWidth = Math.max(20, boxWidth - 8);
       const boxHeight = Math.max(6, renderer.height - 6);
-      // Laid out at full list height, then again with the list shrunk by the overflow, so the box
-      // never clips the row the cursor is on (`MODEL_LIST_MIN`).
-      state.compose.modelRows = MODEL_LIST_HEIGHT;
-      let lines = composeLines(state.compose, overlayWidth);
-      const overflow = lines.length + 2 - boxHeight;
-      if (overflow > 0 && state.compose.field === MODEL_FIELD) {
-        state.compose.modelRows = Math.max(MODEL_LIST_MIN, MODEL_LIST_HEIGHT - overflow);
-        lines = composeLines(state.compose, overlayWidth);
+      // Laid out at full list height, then shrunk a row at a time while the box would clip, so the
+      // row the cursor is on stays on screen (`MODEL_LIST_MIN`). Each pass starts from the offset
+      // the operator scrolled to: `modelListLines` writes the offset back, and a full-height pass
+      // clamping it would make ↑ drag the window instead of moving the cursor within it. One row at
+      // a time because shrinking below the list's length adds the "k of n" line.
+      const compose = state.compose;
+      const offset = compose.modelOffset;
+      const layOut = (listRows: number): Line[] => {
+        compose.modelRows = listRows;
+        compose.modelOffset = offset;
+        return composeLines(compose, overlayWidth);
+      };
+      let lines = layOut(MODEL_LIST_HEIGHT);
+      if (compose.field === MODEL_FIELD) {
+        for (let listRows = MODEL_LIST_HEIGHT - 1; listRows >= MODEL_LIST_MIN; listRows -= 1) {
+          if (lines.length + 2 <= boxHeight) break;
+          lines = layOut(listRows);
+        }
       }
       composeText.content = styled(lines);
       composeBox.height = Math.min(Math.max(6, lines.length + 2), boxHeight);

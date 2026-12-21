@@ -249,7 +249,7 @@ export function leanTone(lean: Lean): Tone {
  * The rule's severity, in body text.
  *
  * It was in severity colour, bold — so under a True positive two red words of different meaning
- * sat a few lines apart. In the Case tab red is the call, a compromised entity or a failure.
+ * sat a few lines apart. In the Case tab red is the call or a failure.
  */
 function severityWord(facts: AlertFacts | undefined): Span {
   const tag = facts?.severityTag.trim() ?? "";
@@ -271,7 +271,8 @@ function alertLine2(result: RunResult, facts: AlertFacts | undefined, width: num
     if (spansWidth(head) + text.length <= width) return [...head, { text }];
   }
   // `truncate` trims, so the separator's leading space goes back on outside it.
-  return [...head, { text: ` ${truncate(`· ${when}`, width - spansWidth(head) - 1)}` }];
+  const room = width - spansWidth(head) - 1;
+  return room <= 0 ? head : [...head, { text: ` ${truncate(`· ${when}`, room)}` }];
 }
 
 interface Entity {
