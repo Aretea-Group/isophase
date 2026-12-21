@@ -6,8 +6,12 @@ import type { Tone } from "../view/format.ts";
  * Every state that has a colour here also has a glyph in the view layer, because these panes get
  * screenshotted into tickets and read on projectors. The palette stays close to the terminal's own
  * 16 colours so it inherits whatever theme the analyst already trusts.
+ *
+ * Two palettes, because the terminal's background is not ours to choose. The dark one was the only
+ * one until the live test (2026-12-21): on a light terminal its body text, headings and pane titles
+ * are near-white on white. `setThemeMode` picks one from what the terminal reports (`app.ts`).
  */
-export const COLOR = {
+const DARK = {
   text: "#d0d0d0",
   /** Section headings. Brighter than body text — `dim` made them the hardest thing to read. */
   heading: "#ffffff",
@@ -46,7 +50,60 @@ export const COLOR = {
   accent: "#00afd7",
   brandPrimary: "#35c8ed",
   brandSecondary: "#76edbf",
-} as const;
+  /** Scrollbar thumb and track: OpenTUI's own defaults, which were built for a dark background. */
+  scrollThumb: "#9a9ea3",
+  scrollTrack: "#252527",
+};
+
+export type Palette = typeof DARK;
+
+/**
+ * The same meanings on a light background.
+ *
+ * Text and anything read for content clear 4.5:1 on white; `dim` sits at the 4.5:1 floor, so asides
+ * stay quieter than body text without fading out. The selection inverts to a pale fill under dark
+ * text rather than white text on a dark bar, because every span on a selected row keeps its own
+ * foreground and only some of them are light.
+ */
+const LIGHT: Palette = {
+  text: "#1c1c1c",
+  heading: "#000000",
+  label: "#585858",
+  dim: "#767676",
+  rule: "#5f875f",
+  border: "#b2b2b2",
+  borderFocused: "#0087af",
+  title: "#3a3a3a",
+  selected: "#c6e2f5",
+  band: "#eaf2f8",
+  running: "#0087af",
+  stale: "#808080",
+  failed: "#af0000",
+  ok: "#007a00",
+  truePositive: "#af0000",
+  falsePositive: "#007a00",
+  inconclusive: "#875f00",
+  severityHigh: "#c00000",
+  severityMedium: "#a85000",
+  severityLow: "#005faf",
+  accent: "#0077a8",
+  brandPrimary: "#0077a8",
+  brandSecondary: "#00875f",
+  scrollThumb: "#a8a8a8",
+  scrollTrack: "#e8e8e8",
+};
+
+export type ThemeMode = "dark" | "light";
+
+/**
+ * The palette in force. Mutated in place by `setThemeMode`, so every `COLOR.x` read at render time
+ * sees the current theme without threading a palette through `styled` and the panes.
+ */
+export const COLOR: Palette = { ...DARK };
+
+export function setThemeMode(mode: ThemeMode): void {
+  Object.assign(COLOR, mode === "light" ? LIGHT : DARK);
+}
 
 /**
  * The single meaning-to-colour mapping.

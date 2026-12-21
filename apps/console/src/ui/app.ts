@@ -55,7 +55,7 @@ import { toTranscript, transcriptLines, type TranscriptBlock } from "../view/tra
 import { pendingLine, queueLines, runRows, scrollOffset, windowed } from "./panes/lists.ts";
 import { callArgsText, callDetail, configBody } from "./panes/main.ts";
 import { styled } from "./styled.ts";
-import { COLOR } from "./theme.ts";
+import { COLOR, setThemeMode, type ThemeMode } from "./theme.ts";
 
 type Tab = "case" | "investigation" | "raw";
 type Focus = 1 | 2 | 3 | 4;
@@ -794,6 +794,32 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
   const composeText = new TextRenderable(renderer, { id: "compose-text", fg: COLOR.text });
   composeBox.add(composeText);
   mainBox.add(composeBox);
+
+  /**
+   * Switch palettes and repaint what took a colour at construction.
+   *
+   * Spans read `COLOR` on every render, but the boxes and plain-text renderables above were given
+   * theirs once; without this they would keep the old theme's borders, titles and base text.
+   */
+  function applyTheme(mode: ThemeMode): void {
+    setThemeMode(mode);
+    header.fg = COLOR.label;
+    keyBar.fg = COLOR.dim;
+    for (const text of [caseText, runsText, alertsText, tabBar, mainText, composeText]) {
+      text.fg = COLOR.text;
+    }
+    for (const box of [caseBox, runsBox, alertsBox, mainBox]) box.titleColor = COLOR.title;
+    composeBox.borderColor = COLOR.accent;
+    composeBox.titleColor = COLOR.accent;
+    for (const scroll of [caseScroll, mainScroll]) {
+      scroll.verticalScrollBar.trackOptions = {
+        foregroundColor: COLOR.scrollThumb,
+        backgroundColor: COLOR.scrollTrack,
+      };
+    }
+  }
+  // Until the terminal answers, the dark palette — the one every theme before this was built for.
+  applyTheme(env.CONSOLE_THEME === "auto" ? (renderer.themeMode ?? "dark") : env.CONSOLE_THEME);
 
   content.add(sidebar);
   content.add(mainBox);
@@ -2809,7 +2835,17 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
 
   renderer.keyInput.prependListener("keypress", onKey);
   renderer.on("resize", render);
-  renderer.once("destroy", () => renderer.keyInput.off("keypress", onKey));
+  // The terminal reports its background after startup, and again whenever the analyst switches
+  // theme (mode 2031), so the palette follows it rather than being fixed at launch.
+  const onThemeMode = (mode: ThemeMode): void => {
+    applyTheme(mode);
+    render();
+  };
+  if (env.CONSOLE_THEME === "auto") renderer.on("theme_mode", onThemeMode);
+  renderer.once("destroy", () => {
+    renderer.keyInput.off("keypress", onKey);
+    renderer.off("theme_mode", onThemeMode);
+  });
 
   // The terminal must come back on every path, including a crash (PRD-3 §9.9).
   if (owned) {
