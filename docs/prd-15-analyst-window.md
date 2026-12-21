@@ -1,7 +1,8 @@
 # PRD-15 — The analyst window
 
 **Status:** Approved — 2026-12-21, build approved for Phase 1 ("go ahead and build phase 1 …
-otherwise, good to go"). Phases 2–4 wait on §10 questions 2 and 3: credits and tenant access.
+otherwise, good to go"), then end to end ("Build end-to-end and tell me when you're ready"). §10
+is resolved: Phases 2–4 ran on Claude Haiku 5.5 (ADR 018 §7), and AC17 ran on the test tenant.
 
 Draft history: reworked 2026-12-20 around the analyst window, on the maintainer's word ("yes,
 rework PRD-15 around the analyst window"), and design reviewed in two rounds. Revised 2026-12-21
@@ -61,7 +62,7 @@ applied:
 - "not queried" uses an exclusion matching Sentinel's entity types;
 - the window rules are ordered and complete.
 
-Awaiting build approval.
+Build approved 2026-12-21.
 **Depth:** Deep. The PRD:
 
 - restructures the console's main pane;
@@ -876,8 +877,9 @@ this run's own calls.
   violation as a correctable tool error. ~~*Unverified* for nested objects.~~ *Verified*
   2026-12-21 by AC10: a nested `openQuestion.who` and `wouldFlip[0].status` outside their enums
   came back as correctable errors. AC10 depends on it.
-- **F4** — The model-of-record provider accepts the extended tool schemas. *Unverified*. AC12
-  depends on it.
+- **F4** — The model-of-record provider accepts the extended tool schemas. ~~*Unverified*.~~
+  *Verified* on Claude Haiku 5.5 2026-12-21 by AC12's pilots; still *unverified* on `gpt-5.6-luna`
+  (ADR 018 §7). AC12 depends on it.
 - **F5** — OpenTUI's test renderer captures what the terminal draws. *Verified* 2026-12-20 by the
   §1 capture and the existing render tests.
 
@@ -1261,14 +1263,19 @@ arm B.
 1. **Does Phase 3 wait for the T1/T2 analyst study?** *Recommendation:* no. Phase 1 gives the study
    the window, and its layout can change after the study without moving a hash, because the caps
    are settled in Phase 1. This needs your word at build approval.
+   *Resolved 2026-12-21:* no — the maintainer ordered the build end to end.
 2. **Credits.** The pilot takes 4 investigations. The harm check takes up to 84:
    - arm B: 42;
    - arm A: 42, none if arm A can reuse existing runs.
 
    All on `gpt-5.6-luna`. Without credits, AC12 and AC18 are carried and Phases 2–4 wait, while
    Phase 1 still ships.
+   *Resolved 2026-12-21:* OpenAI credits were exhausted; the pilot and both harm-check arms ran on
+   Claude Haiku 5.5, like for like (ADR 018 §7).
 3. **Defender test-tenant access for AC17.** Credentials and a fresh incident are needed at Phase
    4. Without them, AC17 is carried.
+   *Resolved 2026-12-21:* the test tenant's credentials were in place; AC17 ran on an incident
+   with no prior comment.
 
 ## 11. References
 
