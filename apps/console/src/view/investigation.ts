@@ -137,6 +137,12 @@ export function askedLine(call: ToolCall, width: number, alertDay?: number, kql 
   }
 }
 
+/** The first validation complaint in a rejected submission, e.g. `whatHappened: must not have …`. */
+function rejectionReason(text: string, width: number): string {
+  const complaint = /^\s*-\s*(.+)$/m.exec(text)?.[1] ?? text.split("\n")[0] ?? "";
+  return truncate(complaint.trim(), width);
+}
+
 /** The submit step's line: `submitted — <D9 label>`. No percentage (D6). */
 function submittedLabel(call: ToolCall): string {
   const a = args(call);
@@ -182,6 +188,35 @@ export function toInvestigationView(input: InvestigationInput): InvestigationVie
     const seq: Span = { text: String(call.seq).padStart(2), tone: "dim", bg };
 
     if (call.toolName === "submit_investigation") {
+      // A submission the tool or Pi rejected is not the call: it says so, and why, rather than
+      // repeating the label of an assessment that was never recorded.
+      if (call.isError === true) {
+        lines.push(
+          pad(
+            [
+              marker,
+              seq,
+              { text: " ".repeat(7), bg },
+              { text: "submission rejected", tone: "failed", bg },
+            ],
+            width,
+            bg,
+          ),
+          pad(
+            [
+              { text: " ".repeat(ASKED_INDENT), bg },
+              {
+                text: rejectionReason(call.resultPreview ?? "", width - ASKED_INDENT),
+                tone: "label",
+                bg,
+              },
+            ],
+            width,
+            bg,
+          ),
+        );
+        continue;
+      }
       lines.push(
         pad(
           [

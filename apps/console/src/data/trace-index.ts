@@ -11,7 +11,12 @@
  * offsets, not payloads — so the detail view can read one event back on demand.
  */
 
-import { classifyQueryOutcome, queryArgument, type QueryOutcomeClass } from "@soc/contracts";
+import {
+  classifyQueryOutcome,
+  queryArgument,
+  withoutCitationPrefix,
+  type QueryOutcomeClass,
+} from "@soc/contracts";
 
 const CHUNK_BYTES = 1 << 20;
 const NEWLINE = 0x0a;
@@ -219,7 +224,9 @@ function partOf(content: unknown, type: "thinking" | "text"): string | undefined
 }
 
 /** Rows a serialised query result returned: its own `returnedRows`, else its first table's rows. */
-function rowCount(text: string): number | undefined {
+function rowCount(raw: string): number | undefined {
+  // The citation prefix (PRD-15 D11) leads a Phase-2 result; the JSON starts after it.
+  const text = withoutCitationPrefix(raw);
   const notice = text.indexOf("\n\nNOTE: this result was too large");
   try {
     const parsed = asRecord(JSON.parse(notice === -1 ? text : text.slice(0, notice)));
