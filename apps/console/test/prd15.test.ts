@@ -1148,15 +1148,15 @@ describe("PRD-15 §12 A6 — a run written with entity roles", () => {
 
       const artifact = await readRun(path);
       if ("issue" in artifact) throw new Error(`unreadable: ${artifact.issue}`);
-      const result = artifact.results[0];
-      if (result === undefined) throw new Error("no result");
-      expect(result.summary?.entities?.map((entity) => entity.role)).toEqual([
+      const first = artifact.results[0];
+      if (first === undefined) throw new Error("no result");
+      expect(first.summary?.entities?.map((entity) => entity.role)).toEqual([
         "source",
         "affected",
         "involved",
       ]);
 
-      const view = toCaseView({ result, live: false, width: 68, expanded: new Set() });
+      const view = toCaseView({ result: first, live: false, width: 68, expanded: new Set() });
       const row = view.rows.find((candidate) => candidate.key === "entities");
       expect(row?.lines.map(lineText).join(" ")).toMatch(
         /srv-dc01 affected · 198\.51\.100\.42 source/,
