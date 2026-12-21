@@ -77,3 +77,15 @@ export {
   stripCitations,
   withoutCitationPrefix,
 } from "./citations.ts";
+export {
+  alertDayOf,
+  digestLine,
+  digestOf,
+  formatWindow,
+  stringLiterals,
+  stripComments,
+  windowRank,
+  type Digest,
+  type Window,
+} from "./digest.ts";
+export { checkCounts, lookedAtWindows } from "./looked-at.ts";

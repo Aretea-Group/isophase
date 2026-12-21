@@ -7,7 +7,7 @@ import {
   type Api,
   type Model,
 } from "@earendil-works/pi-ai";
-import type { SecurityAlert } from "@soc/contracts";
+import { stripCitations, type SecurityAlert } from "@soc/contracts";
 import {
   findingsMarker,
   type FindingsPublisher,
@@ -20,7 +20,9 @@ import {
   BRIEF_CAPS,
   capText,
   COMMENT_CLOSING,
+  defangUrls,
   findingsComment,
+  middleElide,
   renderBrief,
   renderFindings,
 } from "../src/publish.ts";
@@ -488,5 +490,324 @@ describe("PRD-15 D12 — the comment", () => {
     const cut = capText("alpha beta, gamma delta epsilon", 13);
     expect(cut).toBe("alpha beta…");
     expect(cut.length).toBeLessThanOrEqual(13);
+  });
+});
+
+/** `paragraph` is `source` whole, or a prefix of it ending at a sentence boundary or in "…". */
+function cleanCut(paragraph: string, source: string): boolean {
+  if (paragraph === source) return true;
+  if (paragraph.endsWith("…")) {
+    const kept = paragraph.slice(0, -1);
+    return source.startsWith(kept) && /[\s,;:–—-]/.test(source.charAt(kept.length));
+  }
+  return (
+    /[.!?]["')\]”’]*$/.test(paragraph) &&
+    source.startsWith(paragraph) &&
+    /\s/.test(source.charAt(paragraph.length))
+  );
+}
+
+/** What a published field reads before any cap: citation tokens stripped, URLs defanged. */
+function asPublished(text: string): string {
+  return defangUrls(stripCitations(text));
+}
+
+/** A value of exactly `length` characters with no word boundary, led by `head`. */
+function value(head: string, length = 128): string {
+  return `${head}${"x".repeat(length - head.length)}`;
+}
+
+/**
+ * PRD-15 AC16 — the brief (Defender) comment carries the Phase 2 fields within its 1,000 characters.
+ */
+describe("PRD-15 AC16 — Given a summary with every field at maximum, URLs in each new published field, and compromised and attacker-controlled entities, When it is rendered for a Defender incident", () => {
+  const URL_REASON = "The page at https://evil.example/r1 was only documentation.";
+  const MAX = {
+    tpPercent: 20,
+    tpReason: `${URL_REASON} ${sentences(18, "Malicious")}`,
+    fpPercent: 80,
+    fpReason: `The leading benign reason, see https://lead.example/a. ${sentences(18, "Benign")}`,
+    whatHappened: `A long narrative. ${sentences(20, "Narrative")}`,
+    impact: "none" as const,
+    keyEvidence: [
+      `SigninLogs [q1]: the first finding, at https://ev.example/1. ${sentences(14, "Evidence")}`,
+      "Second finding [q2].",
+      "Third finding.",
+    ],
+    researchDone: ["Checked one thing [q3].", "Checked another."],
+    benignBasis: "authorised-activity",
+    // Each `expect` at its 36-character cap (D5), one carrying a URL.
+    wouldFlip: [
+      { expect: "beacon to https://c2.example/beacon", status: "not-seen", cite: "q4" },
+      { expect: "a sign-in from the attacker address", status: "not-checked" },
+      { expect: "mailbox rules created by the account", status: "not-checked" },
+    ],
+    // `ask` at its 85-character cap, with a URL.
+    openQuestion: {
+      ask: "Did the user open https://share.example/doc on purpose after the change was approved?",
+      who: "asset-owner",
+    },
+    // 8 entities at the 128-character cap: three compromised, three attacker-controlled.
+    entities: [
+      { value: value("https://victim.example/"), kind: "other", state: "compromised" },
+      { value: value("attacker-a-"), kind: "ip", state: "attacker-controlled" },
+      { value: value("victim-two-"), kind: "account", state: "compromised" },
+      { value: value("attacker-b-"), kind: "domain", state: "attacker-controlled" },
+      { value: value("victim-three-"), kind: "host", state: "compromised" },
+      { value: value("attacker-c-"), kind: "ip", state: "attacker-controlled" },
+      { value: value("targeted-"), kind: "account", state: "targeted-only" },
+      { value: value("clean-"), kind: "host", state: "clean" },
+    ],
+  };
+  /** The same summary, short enough that every droppable part is kept at 10,000 characters. */
+  const SHORT = {
+    ...MAX,
+    tpReason: URL_REASON,
+    fpReason: "The leading benign reason.",
+    whatHappened: "A short narrative.",
+    keyEvidence: ["First finding.", "Second finding.", "Third finding."],
+    researchDone: ["Checked one thing."],
+    entities: MAX.entities.map((entity) => ({ ...entity, value: entity.value.slice(0, 30) })),
+  };
+  const body = findingsComment("a1", MAX, 1_000);
+  const paragraphs = body.split("\n\n");
+
+  test("it is at most 1,000 characters", () => {
+    expect(body.length).toBeLessThanOrEqual(1_000);
+    expect(body).not.toMatch(/\[[qw]\d+\]/);
+    for (const paragraph of paragraphs) expect(paragraph).not.toContain("\n");
+  });
+
+  test("the never-dropped parts are within their caps", () => {
+    const [, call, compromised, why] = paragraphs;
+    expect(call).toBe("Agent's assessment: benign positive — authorised activity");
+    expect(call?.length).toBeLessThanOrEqual(BRIEF_CAPS.call);
+    expect(compromised).toStartWith("Compromised: ");
+    expect(compromised?.length).toBeLessThanOrEqual(BRIEF_CAPS.compromised);
+    expect(why).toStartWith("Why: The leading benign reason");
+    expect(why?.length).toBeLessThanOrEqual(BRIEF_CAPS.why);
+    const found = paragraphs.find((paragraph) => paragraph.startsWith("Found: SigninLogs"));
+    expect(found?.length).toBeLessThanOrEqual(BRIEF_CAPS.firstFound);
+    expect(paragraphs.at(-1)).toBe(COMMENT_CLOSING);
+    expect(COMMENT_CLOSING.length).toBeLessThanOrEqual(BRIEF_CAPS.closing);
+  });
+
+  test("drops follow D12: narrative, Did, Found 3 and 2, Against, Would flip, open question", () => {
+    const full = renderBrief(SHORT, 10_000);
+    expect(labels(full)).toEqual([
+      "Agent's assess",
+      "Compromised: h",
+      "Why: The leadi",
+      "Against: The p",
+      "Would flip: be",
+      "Still open (as",
+      "Found: First f",
+      "Found: Second ",
+      "Found: Third f",
+      "Did: Checked o",
+      "What happened:",
+      "Automated agen",
+    ]);
+    const order = [
+      "What happened:",
+      "Did:",
+      "Found: Third",
+      "Found: Second",
+      "Against:",
+      "Would flip:",
+      "Still open",
+    ];
+    let kept = full.split("\n\n");
+    for (const next of order) {
+      kept = kept.filter((paragraph) => !paragraph.startsWith(next));
+      const expected = kept.join("\n\n");
+      expect(renderBrief(SHORT, expected.length)).toBe(expected);
+    }
+    // Nothing else ever drops: the floor is the never-dropped parts.
+    expect(labels(renderBrief(SHORT, 10))).toEqual([
+      "Agent's assess",
+      "Compromised: h",
+      "Why: The leadi",
+      "Found: First f",
+      "Automated agen",
+    ]);
+    // At the maximum, the narrative, Did, both later Found items and Against are gone first.
+    expect(body).not.toContain("What happened:");
+    expect(body).not.toContain("Did:");
+    expect(body).not.toContain("Found: Second");
+    expect(body).not.toContain("Against:");
+  });
+
+  test("each capped part is a prefix ending at a sentence boundary or in …", () => {
+    const why = paragraphs.find((paragraph) => paragraph.startsWith("Why: ")) ?? "";
+    const found = paragraphs.find((paragraph) => paragraph.startsWith("Found: ")) ?? "";
+    expect(why).not.toBe(`Why: ${asPublished(MAX.fpReason)}`);
+    expect(cleanCut(why, `Why: ${asPublished(MAX.fpReason)}`)).toBe(true);
+    expect(cleanCut(found, `Found: ${asPublished(MAX.keyEvidence[0] ?? "")}`)).toBe(true);
+    // At 41–59 both sides are cut the same way.
+    const undetermined = findingsComment("a1", { ...MAX, tpPercent: 50, fpPercent: 50 }, 1_000);
+    const [, , , malicious, benign] = undetermined.split("\n\n");
+    expect(cleanCut(malicious ?? "", `Malicious: ${asPublished(MAX.tpReason)}`)).toBe(true);
+    expect(cleanCut(benign ?? "", `Benign: ${asPublished(MAX.fpReason)}`)).toBe(true);
+  });
+
+  test("every URL is defanged", () => {
+    for (const rendered of [body, renderBrief(SHORT, 10_000), renderFindings(SHORT)]) {
+      expect(rendered).not.toMatch(/https?:\/\//i);
+    }
+    const kept = renderBrief(SHORT, 10_000);
+    expect(kept).toContain("hxxps://c2[.]example/beacon");
+    expect(kept).toContain("hxxps://share[.]example/doc");
+    expect(kept).toContain("hxxps://victim[.]example/");
+    expect(kept).toContain("hxxps://evil[.]example/r1");
+    expect(body).toContain("Compromised: hxxps://victim[.]example/");
+  });
+
+  test("no attacker-controlled entity is on the Compromised line", () => {
+    for (const rendered of [body, renderBrief(SHORT, 10_000)]) {
+      const line = rendered.split("\n\n").find((p) => p.startsWith("Compromised: ")) ?? "";
+      expect(line).not.toContain("attacker-");
+      expect(line).not.toContain("targeted-");
+      expect(line).not.toContain("clean-");
+    }
+    // Every compromised entity is on it when there is room: 30-character values all fit.
+    expect(renderBrief(SHORT, 10_000)).toContain(
+      `Compromised: hxxps://victim[.]example/xxxxxxx · victim-two-xxxxxxxxxxxxxxxxxxx · victim-three-xxxxxxxxxxxxxxxxx`,
+    );
+  });
+
+  test("with no compromised entity, there is no Compromised line — not even from the alert", () => {
+    const none = MAX.entities.filter((entity) => entity.state !== "compromised");
+    const rendered = findingsComment("a1", { ...MAX, entities: none }, 1_000, {
+      alert: { compromisedEntity: "victim-two" },
+    });
+    expect(rendered).not.toContain("Compromised");
+    expect(findingsComment("a1", { ...MAX, entities: undefined }, 1_000)).not.toContain(
+      "Compromised",
+    );
+  });
+
+  test("three compromised 128-character values show the first shortened to 48, then +2 more, within 120", () => {
+    const line = paragraphs[2] ?? "";
+    const first = middleElide("hxxps://victim[.]example/" + "x".repeat(105), 48);
+    expect(first.length).toBe(48);
+    expect(first).toContain("…");
+    expect(line).toBe(`Compromised: ${first} · +2 more`);
+    expect(line.length).toBeLessThanOrEqual(120);
+  });
+
+  test("the call line reads the benignBasis label in lower case", () => {
+    expect(paragraphs[1]).toBe("Agent's assessment: benign positive — authorised activity");
+    const nothing = findingsComment("a1", { ...MAX, benignBasis: "nothing-found" }, 1_000);
+    expect(nothing.split("\n\n")[1]).toBe(
+      "Agent's assessment: likely benign — nothing malicious found",
+    );
+    const misfire = findingsComment("a1", { ...MAX, benignBasis: "rule-misfire" }, 1_000);
+    expect(misfire.split("\n\n")[1]).toBe("Agent's assessment: false positive — rule misfire");
+  });
+
+  test("Would flip, when kept, reads <expect> (not seen) or <expect> (not checked) per item", () => {
+    const line = renderBrief(SHORT, 10_000)
+      .split("\n\n")
+      .find((paragraph) => paragraph.startsWith("Would flip: "));
+    expect(line).toBe(
+      "Would flip: beacon to hxxps://c2[.]example/beacon (not seen); " +
+        "a sign-in from the attacker address (not checked); " +
+        "mailbox rules created by the account (not checked)",
+    );
+  });
+
+  test("the body is byte-identical when tpPercent/fpPercent change within the band and when impact changes", () => {
+    for (const tpPercent of [0, 20, 40]) {
+      for (const impact of [undefined, "none", "contained", "confirmed-compromise", "unknown"]) {
+        const variant = { ...MAX, tpPercent, fpPercent: 100 - tpPercent, impact } as typeof MAX;
+        expect(findingsComment("a1", variant, 1_000)).toBe(body);
+      }
+    }
+    expect(body).not.toMatch(/\d+%/);
+    expect(body).not.toContain("Impact");
+  });
+});
+
+/**
+ * PRD-15 §12 A3 — the full (Sentinel) form renders every Case section, and adds Looked at from what
+ * the result holds: no trace reaches the comment, so line 1 is the cited queries' windows only.
+ */
+describe("PRD-15 §12 A3 — the full form's Case sections and its Looked at line", () => {
+  const SUMMARY_15 = {
+    ...SUMMARY,
+    tpPercent: 15,
+    fpPercent: 85,
+    benignBasis: "nothing-found",
+    wouldFlip: [
+      { expect: "shadow deletes elsewhere", status: "not-checked" },
+      { expect: "srv-dc01 logon events", status: "not-seen", cite: "q2" },
+    ],
+    openQuestion: { ask: "Was a cleanup scheduled that night?", who: "asset-owner" },
+    entities: [
+      { value: "jliu", kind: "account", state: "unknown" },
+      { value: "188.21.237.101", kind: "ip", state: "attacker-controlled" },
+      { value: "srv-dc01", kind: "host", state: "targeted-only" },
+      { value: "win11a", kind: "host", state: "compromised" },
+    ],
+  };
+  const FACTS = {
+    alert: { startTimeUtc: "2026-12-11T23:01:43Z" },
+    queryOutcomes: { ok: 7, zero_rows: 1, unknown_column: 2 },
+    citedQueries: [
+      {
+        id: "q1",
+        source: "sentinel",
+        kql: "SecurityEvent | where TimeGenerated between (datetime(2026-12-11 22:45) .. datetime(2026-12-12 01:00)) | where Computer == 'srv-dc01'",
+        outcome: "zero_rows",
+      },
+      {
+        id: "q2",
+        source: "sentinel",
+        kql: "CrowdStrikeDetections | where Hostname == 'srv-dc01'",
+        outcome: "ok",
+      },
+      { id: "w1", query: "vssadmin delete shadows" },
+    ],
+  };
+
+  test("it renders every section in the Case order, with Looked at from the result", () => {
+    expect(renderFindings(SUMMARY_15, FACTS)).toBe(
+      [
+        "Agent's assessment: likely benign — nothing malicious found",
+        "Entities:\n- win11a (compromised)\n- 188.21.237.101 (attacker-controlled)\n- jliu (unknown)\n- srv-dc01 (targeted)",
+        "Looked at:\n- cited only: any time, 22:45–01:00\n- 10 checks · 1 empty · 2 failed",
+        "Why: Limited benign uncertainty remains.",
+        "Against: Observed malicious activity.",
+        "Would flip:\n- shadow deletes elsewhere (not checked)\n- srv-dc01 logon events (not seen)",
+        "Still open (asset-owner): Was a cleanup scheduled that night?",
+        "Found:\n- A decisive telemetry finding.",
+        "Did:\n- Checked the relevant telemetry.",
+        "What happened: The account performed malicious activity after the alert.",
+        COMMENT_CLOSING,
+      ].join("\n\n"),
+    );
+  });
+
+  test("findingsComment passes the result through to the full form, and the brief has no Looked at", () => {
+    expect(findingsComment("a1", SUMMARY_15, undefined, FACTS)).toContain("Looked at:");
+    expect(findingsComment("a1", SUMMARY_15, 1_000, FACTS)).not.toContain("Looked at");
+  });
+
+  test("without an alert time every window carries its date; each line is omitted without its source", () => {
+    const dated = renderFindings(SUMMARY_15, { ...FACTS, alert: {} });
+    expect(dated).toContain("- cited only: any time, Dec 11 22:45–01:00");
+    expect(renderFindings(SUMMARY_15, { queryOutcomes: FACTS.queryOutcomes })).toContain(
+      "Looked at:\n- 10 checks · 1 empty · 2 failed\n\n",
+    );
+    expect(renderFindings(SUMMARY_15, { citedQueries: FACTS.citedQueries })).toContain(
+      "Looked at:\n- cited only: any time, 22:45–01:00\n\n".replace("22:45", "Dec 11 22:45"),
+    );
+    expect(renderFindings(SUMMARY_15)).not.toContain("Looked at");
+    // A summary from before Phase 2 renders none of the new sections.
+    const old = renderFindings(SUMMARY);
+    for (const label of ["Entities:", "Looked at:", "Would flip:", "Still open", "Compromised"]) {
+      expect(old).not.toContain(label);
+    }
   });
 });

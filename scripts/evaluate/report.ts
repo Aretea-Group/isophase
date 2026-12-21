@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
 
-import type { InvestigationRun } from "../../apps/investigator/src/contracts/run.ts";
+import type {
+  InvestigationResult,
+  InvestigationRun,
+} from "../../apps/investigator/src/contracts/run.ts";
 import type { Scenario } from "../../apps/mock-sentinel/src/scenarios/scenarios.ts";
+import { assessmentOf, bandOf } from "../../packages/contracts/src/assessment.ts";
+import { citationIds } from "../../packages/contracts/src/citations.ts";
+import { leadingTable } from "../../packages/contracts/src/kql-text.ts";
 import { type Condition, conditionOf } from "./condition.ts";
 import {
   BANDS,
@@ -37,6 +43,256 @@ export interface Draw {
   toolCalls?: Record<string, number>;
   costUsd?: number;
   totalTokens?: number;
+  /** What PRD-15's contract fields say about this draw (D14). Reported, never scored. */
+  contract?: DrawContract;
+  /** `submit_investigation` calls the tool rejected, from the trace — absent without one (D14). */
+  submitRejections?: number;
+}
+
+/**
+ * One draw's PRD-15 D14 figures. Present only on a result that records the contract — `citations`
+ * or any D8 field — so a run from before Phase 2 is reported as absent, never as all zeros.
+ */
+export interface DrawContract {
+  /** Tokens that resolved and did not, from the result's own `citations` (D11). */
+  citationsResolved: number;
+  citationsUnresolved: number;
+  /** Whether the result records `citations` at all. */
+  citationsRecorded: boolean;
+  evidenceItems: number;
+  /** `keyEvidence` items carrying at least one resolved citation (A1). */
+  evidenceCited: number;
+  /** Items with a resolved query citation whose query is kept with its KQL, so a table is known. */
+  tableChecked: number;
+  /** …of which a cited query's leading table is named in the item (A1's table match). */
+  tableMatched: number;
+  /** The leading reason resolves no citation. Only meaningful when `citationsRecorded`. */
+  whyUncited: boolean;
+  /** `compromised` entities in no scenario's list (D14). */
+  compromiseWrong: number;
+  /** This scenario's listed victims the run did not mark `compromised`. */
+  compromiseMissed: number;
+  compromiseExpected: number;
+  openQuestion: boolean;
+  /** At or below the false-positive bound: the basis, or `none`. Absent above it. */
+  benignBasis?: string;
+  wouldFlipItems: number;
+  wouldFlipNotChecked: number;
+  wouldFlipNotSeen: number;
+  /** `not-seen` items whose `cite` is absent or does not resolve. */
+  wouldFlipNotSeenUncited: number;
+}
+
+/**
+ * The D14 figures for one completed result, or `undefined` when it records none of the contract.
+ *
+ * `union` is every scenario's `compromisedEntities`, lower-cased: a run that marks another
+ * scenario's victim compromised has not invented a compromise, it has met the shared estate.
+ * `attacker-controlled` entities count toward neither wrong nor missed, and matching is on the
+ * full value, case-insensitively.
+ */
+export function contractOf(
+  result: InvestigationResult,
+  scenario: Scenario,
+  union: ReadonlySet<string>,
+): DrawContract | undefined {
+  const summary = result.summary;
+  if (summary === undefined) return undefined;
+  const recorded =
+    result.citations !== undefined ||
+    summary.benignBasis !== undefined ||
+    summary.wouldFlip !== undefined ||
+    summary.openQuestion !== undefined ||
+    summary.entities !== undefined;
+  if (!recorded) return undefined;
+
+  const unresolved = new Set(result.citations?.unresolvedIds ?? []);
+  const resolves = (id: string): boolean => result.citations !== undefined && !unresolved.has(id);
+  const resolvedIn = (text: string): string[] => citationIds(text).filter(resolves);
+  const kept = new Map((result.citedQueries ?? []).map((entry) => [entry.id, entry]));
+
+  let evidenceCited = 0;
+  let tableChecked = 0;
+  let tableMatched = 0;
+  for (const item of summary.keyEvidence) {
+    const ids = resolvedIn(item);
+    if (ids.length === 0) continue;
+    evidenceCited += 1;
+    const tables = ids
+      .filter((id) => id.startsWith("q"))
+      .flatMap((id) => {
+        const kql = kept.get(id)?.kql;
+        const table = kql === undefined ? undefined : leadingTable(kql);
+        return table === undefined ? [] : [table];
+      });
+    if (tables.length === 0) continue;
+    tableChecked += 1;
+    if (
+      tables.some((table) =>
+        new RegExp(`\\b${table.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(item),
+      )
+    )
+      tableMatched += 1;
+  }
+
+  const lean = assessmentOf(summary.tpPercent, summary.benignBasis).lean;
+  const why =
+    lean === "malicious"
+      ? summary.tpReason
+      : lean === "undetermined"
+        ? `${summary.tpReason}\n${summary.fpReason}`
+        : summary.fpReason;
+
+  const marked = new Set(
+    (summary.entities ?? [])
+      .filter((entity) => entity.state.trim().toLowerCase() === "compromised")
+      .map((entity) => entity.value.trim().toLowerCase()),
+  );
+  const expected = (scenario.compromisedEntities ?? []).map((value) => value.toLowerCase());
+  const flips = summary.wouldFlip ?? [];
+  const notSeen = flips.filter((item) => item.status === "not-seen");
+
+  return {
+    citationsResolved: result.citations?.resolved ?? 0,
+    citationsUnresolved: result.citations?.unresolved ?? 0,
+    citationsRecorded: result.citations !== undefined,
+    evidenceItems: summary.keyEvidence.length,
+    evidenceCited,
+    tableChecked,
+    tableMatched,
+    whyUncited: resolvedIn(why).length === 0,
+    compromiseWrong: [...marked].filter((value) => !union.has(value)).length,
+    compromiseMissed: expected.filter((value) => !marked.has(value)).length,
+    compromiseExpected: expected.length,
+    openQuestion: summary.openQuestion !== undefined,
+    ...(bandOf(summary.tpPercent) === "false-positive"
+      ? { benignBasis: summary.benignBasis ?? "none" }
+      : {}),
+    wouldFlipItems: flips.length,
+    wouldFlipNotChecked: flips.filter((item) => item.status === "not-checked").length,
+    wouldFlipNotSeen: notSeen.length,
+    wouldFlipNotSeenUncited: notSeen.filter(
+      (item) => item.cite === undefined || !resolves(item.cite),
+    ).length,
+  };
+}
+
+/** The submit tool's errors in one transcript (PRD-15 D14). */
+export function submitRejectionsIn(jsonl: string): number {
+  let rejections = 0;
+  for (const line of jsonl.split("\n")) {
+    if (!line.includes('"submit_investigation"') || !line.includes('"tool_execution_end"'))
+      continue;
+    try {
+      const event = JSON.parse(line) as Record<string, unknown>;
+      if (
+        event["type"] === "tool_execution_end" &&
+        event["toolName"] === "submit_investigation" &&
+        event["isError"] === true
+      ) {
+        rejections += 1;
+      }
+    } catch {
+      // A torn last line of a live transcript is not a rejection.
+    }
+  }
+  return rejections;
+}
+
+/** A cell set's D14 figures, summed over its draws (PRD-15 D14). */
+export interface ContractSummary {
+  /** Completed draws that record the contract. */
+  runs: number;
+  citationsRecorded: number;
+  citationsResolved: number;
+  citationsUnresolved: number;
+  evidenceItems: number;
+  evidenceCited: number;
+  tableChecked: number;
+  tableMatched: number;
+  whyUncited: number;
+  compromiseWrong: number;
+  /** Draws with at least one wrong compromise. */
+  compromiseWrongRuns: number;
+  compromiseMissed: number;
+  compromiseExpected: number;
+  /** Contract draws on inconclusive scenarios, and how many of them asked an open question. */
+  inconclusiveRuns: number;
+  openQuestions: number;
+  /** ≤40 calls by basis, split by scenario truth. */
+  benignBasis: Record<Verdict, Record<string, number>>;
+  wouldFlipItems: number;
+  wouldFlipNotChecked: number;
+  wouldFlipNotSeen: number;
+  wouldFlipNotSeenUncited: number;
+  /** Draws with a trace, and the submit rejections counted in them. */
+  traced: number;
+  submitRejections: number;
+}
+
+export function contractSummary(cells: readonly Cell[]): ContractSummary {
+  const sum: ContractSummary = {
+    runs: 0,
+    citationsRecorded: 0,
+    citationsResolved: 0,
+    citationsUnresolved: 0,
+    evidenceItems: 0,
+    evidenceCited: 0,
+    tableChecked: 0,
+    tableMatched: 0,
+    whyUncited: 0,
+    compromiseWrong: 0,
+    compromiseWrongRuns: 0,
+    compromiseMissed: 0,
+    compromiseExpected: 0,
+    inconclusiveRuns: 0,
+    openQuestions: 0,
+    benignBasis: { "true-positive": {}, "false-positive": {}, inconclusive: {} },
+    wouldFlipItems: 0,
+    wouldFlipNotChecked: 0,
+    wouldFlipNotSeen: 0,
+    wouldFlipNotSeenUncited: 0,
+    traced: 0,
+    submitRejections: 0,
+  };
+  for (const cell of cells) {
+    for (const draw of cell.draws) {
+      if (draw.submitRejections !== undefined) {
+        sum.traced += 1;
+        sum.submitRejections += draw.submitRejections;
+      }
+      const contract = draw.contract;
+      if (contract === undefined) continue;
+      sum.runs += 1;
+      if (contract.citationsRecorded) {
+        sum.citationsRecorded += 1;
+        sum.citationsResolved += contract.citationsResolved;
+        sum.citationsUnresolved += contract.citationsUnresolved;
+        sum.evidenceItems += contract.evidenceItems;
+        sum.evidenceCited += contract.evidenceCited;
+        sum.tableChecked += contract.tableChecked;
+        sum.tableMatched += contract.tableMatched;
+        if (contract.whyUncited) sum.whyUncited += 1;
+      }
+      sum.compromiseWrong += contract.compromiseWrong;
+      if (contract.compromiseWrong > 0) sum.compromiseWrongRuns += 1;
+      sum.compromiseMissed += contract.compromiseMissed;
+      sum.compromiseExpected += contract.compromiseExpected;
+      if (cell.verdict === "inconclusive") {
+        sum.inconclusiveRuns += 1;
+        if (contract.openQuestion) sum.openQuestions += 1;
+      }
+      if (contract.benignBasis !== undefined) {
+        const split = sum.benignBasis[cell.verdict];
+        split[contract.benignBasis] = (split[contract.benignBasis] ?? 0) + 1;
+      }
+      sum.wouldFlipItems += contract.wouldFlipItems;
+      sum.wouldFlipNotChecked += contract.wouldFlipNotChecked;
+      sum.wouldFlipNotSeen += contract.wouldFlipNotSeen;
+      sum.wouldFlipNotSeenUncited += contract.wouldFlipNotSeenUncited;
+    }
+  }
+  return sum;
 }
 
 export interface Cell {
@@ -123,6 +379,11 @@ export interface BuildInput {
   runs: InvestigationRun[];
   scenarios: Scenario[];
   baseRate: number;
+  /**
+   * `submit_investigation` rejections per traced result, keyed `<runId>::<alertId>` (D14). The
+   * caller reads the traces; a result with no entry has no trace.
+   */
+  submitRejections?: ReadonlyMap<string, number>;
 }
 
 export interface BuiltReport {
@@ -145,6 +406,11 @@ export interface BuiltReport {
 export function buildReport(input: BuildInput): BuiltReport {
   const { runs, scenarios, baseRate } = input;
   const byAlert = new Map(scenarios.map((scenario) => [scenario.startingAlertId, scenario]));
+  const union = new Set(
+    scenarios.flatMap((scenario) =>
+      (scenario.compromisedEntities ?? []).map((value) => value.toLowerCase()),
+    ),
+  );
   const buckets: Buckets = { noGroundTruth: 0, noSummary: 0, failed: 0, scored: 0 };
   const unjoined = new Set<string>();
 
@@ -181,6 +447,9 @@ export function buildReport(input: BuildInput): BuiltReport {
         continue;
       }
 
+      const contract =
+        result.status === "completed" ? contractOf(result, scenario, union) : undefined;
+      const rejections = input.submitRejections?.get(`${run.runId}::${result.alertId}`);
       const draw: Draw = {
         conditionId: condition.id,
         scenarioId: scenario.id,
@@ -196,6 +465,8 @@ export function buildReport(input: BuildInput): BuiltReport {
         ...(result.usage?.totalTokens === undefined
           ? {}
           : { totalTokens: result.usage.totalTokens }),
+        ...(contract === undefined ? {} : { contract }),
+        ...(rejections === undefined ? {} : { submitRejections: rejections }),
       };
 
       const key = `${condition.id}::${scenario.id}`;

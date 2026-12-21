@@ -313,7 +313,7 @@ export async function executeRun(
           // publisher decides what to do with it; nothing here knows it means "incident".
           ...(alert?.caseId === undefined ? {} : { caseId: alert.caseId }),
         },
-        findingsComment(result.alertId, summary, publisher.maxBodyChars),
+        findingsComment(result.alertId, summary, publisher.maxBodyChars, result),
       );
       result.publication = {
         publisher: publisher.id,

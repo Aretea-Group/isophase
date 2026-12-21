@@ -12,6 +12,9 @@
     "192.0.2.100",
     "backdoor-svc"
   ],
+  "compromisedEntities": [
+    "mirage@pkwork.onmicrosoft.com"
+  ],
   "discriminatingEvidence": [
     {
       "question": "What did the identity do after signing in?",

@@ -50,6 +50,13 @@ export const Scenario = z.object({
   summary: z.string().min(1),
   keyEntities: z.array(z.string()).min(1),
   /**
+   * The victim assets this scenario's summary names as compromised (PRD-15 D14, A5) — never the
+   * attacker's own infrastructure. `evaluate` reports, and never scores, a run's *missed*
+   * compromise against this list and its *wrong* compromise against the union of every scenario's
+   * list, matching the full value case-insensitively. Absent where the summary names no victim.
+   */
+  compromisedEntities: z.array(z.string().min(1)).optional(),
+  /**
    * The queries that decide the outcome. An investigation that never covers
    * this ground cannot be right except by luck, which makes this the useful
    * thing to score against — more so than the final verdict alone.

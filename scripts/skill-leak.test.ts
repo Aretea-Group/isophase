@@ -83,7 +83,7 @@ describe("PRD-13 AC4 — the skills carry nothing from the answer key", async ()
 
   test("no skill names a scored scenario's key entity", () => {
     for (const scenario of scenarios) {
-      for (const entity of scenario.keyEntities) {
+      for (const entity of [...scenario.keyEntities, ...(scenario.compromisedEntities ?? [])]) {
         for (const skill of SKILL_TEXT) {
           expect({ skill: skill.name, entity, found: skill.body.includes(entity) }).toMatchObject({
             found: false,
