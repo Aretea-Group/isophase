@@ -1,6 +1,9 @@
 # PRD-15 — The analyst window
 
-**Status:** Draft. Reworked 2026-12-20 around the analyst window, on the maintainer's word ("yes,
+**Status:** Approved — 2026-12-21, build approved for Phase 1 ("go ahead and build phase 1 …
+otherwise, good to go"). Phases 2–4 wait on §10 questions 2 and 3: credits and tenant access.
+
+Draft history: reworked 2026-12-20 around the analyst window, on the maintainer's word ("yes,
 rework PRD-15 around the analyst window"), and design reviewed in two rounds. Revised 2026-12-21
 after the maintainer reviewed the Case tab mockup ("yes, cut impact and update the PRD"):
 - impact and the likelihood percentage leave the window and the comment;
@@ -1269,3 +1272,15 @@ arm B.
   - CrowdStrike on calibration;
   - arXiv 2503.02065;
   - arXiv 2511.13860.
+
+## 12. Amendments
+
+- **A1 — 2026-12-21 — the rule under the tab strip takes the call's colour.** Asked for at build
+  approval: "the line, the green line at the top that does between the case and the thing, maybe
+  be red or green or yellow based on true or false positive."
+  - The rule under pane [4]'s tab strip is drawn in the call's colour on every tab: True positive
+    red, False positive and Benign positive green, Undetermined amber.
+  - Likely benign — nothing malicious found keeps the neutral colour, as its label does (D3).
+  - A live run, or a run without a submission, keeps today's rule colour.
+  - The label still carries the meaning, so colour never stands alone (PRD-3 §9.8).
+  - This adds to D3. It falsifies no existing promise.
