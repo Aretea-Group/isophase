@@ -29,9 +29,9 @@ import { EvaluatingFixtureSource, TEST_SOURCE_PROFILE, testSourceSet } from "./f
  * move without a prompt edit.
  */
 const BASELINE = {
-  fixturePromptHash: "cf6374467e5a",
-  sentinelPromptHash: "7596bee32a25",
-  submissionHash: "861cb45cf7f5",
+  fixturePromptHash: "ee19b30cc9d8",
+  sentinelPromptHash: "1b613d9e32fa",
+  submissionHash: "0aacb1480a74",
 };
 
 const SUMMARY = {

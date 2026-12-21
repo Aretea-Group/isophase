@@ -35,10 +35,11 @@ import { buildReport } from "./evaluate/report.ts";
  */
 
 // PRD-15 Phase 2 moved it from `9b3097c77036` (D7/D9 wording, `purpose`, the citation marker, the D8
-// fields). The check is unchanged: the coverage flag off still moves nothing.
-const PHASE_1_PROMPT_HASH = "0b02ae1ac1a2";
+// fields, and §12 A4's table-first evidence wording). The check is unchanged: the coverage flag off
+// still moves nothing.
+const PHASE_1_PROMPT_HASH = "a5830b7f6451";
 // PRD-15 Phase 2 moved it from `ab5747`, with the prompt and submission hashes it folds in.
-const PHASE_1_FLAG_OFF_CONDITION = "696596";
+const PHASE_1_FLAG_OFF_CONDITION = "229289";
 
 const sentinel = createSentinelSourceBundle({
   connector: "mock",

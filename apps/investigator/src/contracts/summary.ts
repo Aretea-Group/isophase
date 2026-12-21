@@ -87,7 +87,7 @@ export const InvestigationSummarySchema = Type.Object(
     keyEvidence: Type.Array(Type.String({ minLength: 1, maxLength: 500 }), {
       minItems: 1,
       maxItems: 6,
-      description: `The telemetry facts the assessment rests on. Each names its table and filter and cites the step it came from, e.g. ${CITE}. Documentation, schema descriptions and a vendor's or Sentinel's own status are context, never evidence.`,
+      description: `The telemetry facts the assessment rests on, each written '<Table>: <fact> <id>' and citing the query it came from, e.g. 'AWSCloudTrail: bob.jones made five read-only calls ${CITE}'. A web page, documentation, a schema description or a vendor's or Sentinel's own status is context, never evidence: cite it in a reason, not here.`,
     }),
     researchDone: Type.Array(Type.String({ minLength: 1, maxLength: 300 }), {
       minItems: 1,

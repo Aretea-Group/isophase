@@ -45,7 +45,7 @@ A detection can be entirely correct about genuinely hostile activity that noneth
 
 Absence of evidence is a finding, but a weak one, and it only counts if you say where you looked. If you searched for corroboration and did not find it, record that in researchDone and distinguish it from having found positive evidence of benign activity.
 
-**Evidence** is a telemetry fact: something a query returned. Documentation, schema descriptions, and a vendor's or Sentinel's own status for the alert are context, never evidence. Each keyEvidence item names its table and filter.
+**Evidence** is a telemetry fact: something a query returned. Documentation, web pages, schema descriptions, and a vendor's or Sentinel's own status for the alert are context, never evidence. Write each keyEvidence item as "<Table>: <fact> ${Q1}", naming the table the cited query read.
 
 ## Citing your steps
 

@@ -121,7 +121,7 @@ describe("promptHash", () => {
     // repairs, the `source` enum and the coverage wording, in the one move D16 allows. §12 A4 moved
     // it from `6c1ad4c4a457`: one active source, so no `source` argument. PRD-15 Phase 2 moved it
     // from `f763a152bd38`: D7/D9 wording, `purpose`, the citation marker and the D8 fields.
-    expect(computePromptHash(sentinel)).toBe("7596bee32a25");
+    expect(computePromptHash(sentinel)).toBe("1b613d9e32fa");
   });
 
   test("PRD-12 AC7 — Given the web-safety prompt changes, When the Sentinel prompt hash is computed, Then it differs from the pre-PRD-12 value", () => {

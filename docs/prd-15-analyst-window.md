@@ -1319,3 +1319,9 @@ arm B.
   same time: "do Looked at in Phase 3". The comment code receives only the summary in Phase 1;
   Phase 3 extends it with the new fields and this line together. §4.3 "Comment" and Phase 3's list
   say so.
+- **A4 — 2026-12-21 — a second revision and a third contract pilot.** The pilot missed its gate
+  twice on one criterion: evidence naming the table its cited query reads (≥75%; 62%, then 35%
+  after the first revision made citations resolve 17/17). D16 escalates a second miss; asked, the
+  maintainer chose "Revise prompt, re-pilot". The revision asks for evidence written
+  `<Table>: <fact> [qN]` and keeps web pages out of evidence (D7), in the field description and the
+  instructions. Adds one revision and one pilot to D16; falsifies nothing else.
