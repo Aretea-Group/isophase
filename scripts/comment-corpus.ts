@@ -17,7 +17,12 @@ import { join } from "node:path";
 import type { z } from "zod";
 
 import { InvestigationSummaryRecord } from "../apps/investigator/src/contracts/run.ts";
-import { BRIEF_CAPS, defangUrls, findingsComment } from "../apps/investigator/src/publish.ts";
+import {
+  BRIEF_CAPS,
+  compromisedLine,
+  defangUrls,
+  findingsComment,
+} from "../apps/investigator/src/publish.ts";
 import { INCIDENT_COMMENT_MAX_CHARS } from "../packages/contracts/src/analyst.ts";
 import { assessmentOf, bandOf } from "../packages/contracts/src/assessment.ts";
 import { CITATION_TOKEN, stripCitations } from "../packages/contracts/src/citations.ts";
@@ -75,7 +80,7 @@ export function rendererText(body: string): string {
   const paragraphs = body.split("\n\n");
   const middle = paragraphs
     .slice(2, -1)
-    .map((paragraph) => /^[A-Z][A-Za-z ]*: /.exec(paragraph)?.[0] ?? "");
+    .map((paragraph) => /^[A-Z][A-Za-z ]*(?: \([\w-]+\))?: /.exec(paragraph)?.[0] ?? "");
   return [paragraphs[0] ?? "", paragraphs[1] ?? "", ...middle, paragraphs.at(-1) ?? ""].join("\n");
 }
 
@@ -99,7 +104,7 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
   const band = bandOf(summary.tpPercent);
   const tp = text(summary.tpReason);
   const fp = text(summary.fpReason);
-  const call = `Agent's assessment: ${assessmentOf(summary.tpPercent).label.toLowerCase()}`;
+  const call = `Agent's assessment: ${assessmentOf(summary.tpPercent, summary.benignBasis).label.toLowerCase()}`;
   const why =
     band === "inconclusive"
       ? [`Malicious: ${tp}`, `Benign: ${fp}`]
@@ -109,8 +114,20 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
   const found = summary.keyEvidence.map(text).filter((item) => item !== "");
   const did = (summary.researchDone ?? []).map(text).filter((item) => item !== "");
   const happened = text(summary.whatHappened);
+  const compromised = (summary.entities ?? [])
+    .filter((entity) => entity.state.trim().toLowerCase() === "compromised")
+    .map((entity) => text(entity.value))
+    .filter((value) => value !== "");
+  const flips = (summary.wouldFlip ?? [])
+    .filter((item) => text(item.expect) !== "")
+    .map((item) => `${text(item.expect)} (${text(item.status).replaceAll("-", " ")})`);
+  const ask = text(summary.openQuestion?.ask ?? "");
+  const who = text(summary.openQuestion?.who ?? "");
   const sources = [
     call,
+    ...(compromised.length === 0 ? [] : [compromisedLine(compromised)]),
+    ...(flips.length === 0 ? [] : [`Would flip: ${flips.join("; ")}`]),
+    ...(ask === "" ? [] : [who === "" ? `Still open: ${ask}` : `Still open (${who}): ${ask}`]),
     ...why,
     ...(against === undefined ? [] : [against]),
     ...found.map((item) => `Found: ${item}`),
@@ -119,10 +136,17 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
   ];
 
   // The marker leads; the never-dropped parts follow in the Case order, each within its cap.
-  const [marker, callLine, ...rest] = paragraphs;
+  const [marker, callLine, ...afterCall] = paragraphs;
   if (marker !== findingsMarker(alertId)) fail("marker not first");
   if (callLine !== call) fail("call line missing or wrong");
   if (call.length > BRIEF_CAPS.call) fail("call line over cap");
+  // The Compromised line, when the summary has a compromised entity, sits between call and Why.
+  const rest = compromised.length === 0 ? afterCall : afterCall.slice(1);
+  if (compromised.length > 0) {
+    const line = afterCall[0] ?? "";
+    if (line !== compromisedLine(compromised)) fail("Compromised line missing or wrong");
+    if (line.length > BRIEF_CAPS.compromised) fail("Compromised line over cap");
+  }
   const whyLines = rest.slice(0, why.length);
   why.forEach((source, index) => {
     const line = whyLines[index];
@@ -138,7 +162,9 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
       fail("first Found missing");
     else if (line.length > BRIEF_CAPS.firstFound) fail("first Found over cap");
   }
-  if (body.includes("Compromised:")) fail("Compromised line without entities");
+  if (compromised.length === 0 && body.includes("\n\nCompromised: ")) {
+    fail("Compromised line without a compromised entity");
+  }
   const closing = paragraphs.at(-1) ?? "";
   if (!closing.includes(DISCLAIMER)) fail("disclaimer missing");
   if (closing.length > BRIEF_CAPS.closing) fail("closing over cap");
