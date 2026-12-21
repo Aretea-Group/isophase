@@ -1,0 +1,202 @@
+{
+  "runId": "01a2f000-0000-7000-8000-0000000000aa",
+  "startedAt": "2026-12-21T10:00:00.000Z",
+  "completedAt": "2026-12-21T10:05:00.000Z",
+  "status": "completed",
+  "alertCount": 1,
+  "plannedAlerts": [
+    {
+      "alertId": "ffffffff-0000-0000-0000-000000000001",
+      "alertTitle": "A deliberately long alert title that cannot fit on one line of the Case tab, hand-written"
+    }
+  ],
+  "config": {
+    "source": {
+      "kind": "microsoft-sentinel",
+      "connector": "mock-sentinel-rest",
+      "target": "http://localhost:8787",
+      "queryLanguage": "kql"
+    }
+  },
+  "model": {
+    "provider": "openai",
+    "id": "gpt-5.6-luna"
+  },
+  "limits": {
+    "maxTurns": 50,
+    "timeoutMs": 600000
+  },
+  "results": [
+    {
+      "alertId": "ffffffff-0000-0000-0000-000000000001",
+      "alertTitle": "A deliberately long alert title that cannot fit on one line of the Case tab, hand-written",
+      "status": "completed",
+      "startedAt": "2026-12-21T10:00:00.000Z",
+      "completedAt": "2026-12-21T10:05:00.000Z",
+      "durationMs": 300000,
+      "alert": {
+        "severity": "High",
+        "startTimeUtc": "2026-12-11T23:01:43.635Z",
+        "endTimeUtc": "2026-12-11T23:01:43.635Z",
+        "timeGenerated": "2026-12-11T23:01:43.635Z",
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562.001",
+          "T1490"
+        ],
+        "compromisedEntity": "srv-dc01.corp-subsidiary-with-a-very-long-domain-name.example.com",
+        "alertType": "Ransomware Behavior"
+      },
+      "summary": {
+        "tpPercent": 20,
+        "fpPercent": 80,
+        "tpReason": "A ransomware precursor ran on a domain controller under an account that rarely touches it, which is what this rule exists to catch. A ransomware precursor ran on a domain controller under an account that rarely touches it, which is what this rule exists to catch. A ransomware precursor ran on a domain controller under an account that rarely touches it, which is what this rule exists to catch. A ransomware precursor ran on a domain controller under an account that rarely touches it, which is what this rule exists to catch. A ransomware precursor ran on a domain controller under an account that.",
+        "fpReason": "Falcon blocked the shadow-copy deletion before it ran and the host stayed online, uncontained and quiet for the rest of the window. Falcon blocked the shadow-copy deletion before it ran and the host stayed online, uncontained and quiet for the rest of the window. Falcon blocked the shadow-copy deletion before it ran and the host stayed online, uncontained and quiet for the rest of the window. Falcon blocked the shadow-copy deletion before it ran and the host stayed online, uncontained and quiet for the rest of the window. Falcon blocked the shadow-copy deletion before it ran and the. [q1] [q2]",
+        "whatHappened": "At 23:01:43Z on srv-dc01 an account ran vssadmin delete shadows; Falcon blocked it. At 23:01:43Z on srv-dc01 an account ran vssadmin delete shadows; Falcon blocked it. At 23:01:43Z on srv-dc01 an account ran vssadmin delete shadows; Falcon blocked it. At 23:01:43Z on srv-dc01 an account ran vssadmin delete shadows; Falcon blocked it. At 23:01:43Z on srv-dc01 an account ran vssadmin delete shadows.",
+        "impact": "unknown",
+        "keyEvidence": [
+          "SecurityEvent returned nothing for the host across the alert window, so no logon, process or service event corroborates or refutes the blocked command. SecurityEvent returned nothing for the host across the alert window, so no logon, process or service event corroborates or refutes the blocked command. SecurityEvent returned nothing for the host across the alert window, so no logon, process or service event corroborates or refutes the blocked command. SecurityEvent returned nothing fo. [q7] [q9]",
+          "CrowdStrikeHosts reported the host normal and uncontained at 23:48Z, last seen online. CrowdStrikeHosts reported the host normal and uncontained at 23:48Z, last seen online. CrowdStrikeHosts reported. [q3]",
+          "Falcon detections for the host on Dec 11\u201312 held only the one blocked command. Falcon detections for the host on Dec 11\u201312 held only the one blocked command. Falcon detections for the host on Dec 11\u2013. [q8]"
+        ],
+        "researchDone": [
+          "Looked for logon and process events on the host around the alert window. Looked for logon and process events on the host around the alert window. Looked for lo. [q7]",
+          "Read the host's Falcon record and every detection for it on Dec 11\u201312. Read the host's Falcon record and every detection for it on Dec 11\u201312. Read the host's F. [q4] [q6]"
+        ],
+        "benignBasis": "nothing-found",
+        "wouldFlip": [
+          {
+            "expect": "an observation written at the cap a.",
+            "status": "not-seen"
+          },
+          {
+            "expect": "the second observation at its cap t.",
+            "status": "not-seen",
+            "cite": "q5"
+          },
+          {
+            "expect": "the third observation also at cap t.",
+            "status": "not-checked"
+          }
+        ],
+        "openQuestion": {
+          "who": "asset-owner",
+          "ask": "Was this change scheduled by the owner of the host, and who approved it that night?"
+        },
+        "entities": [
+          {
+            "value": "svc-account-00@corp-subsidiary-with-a-very-long-domain-name.example.com/svc-account-00@corp-subsidiary-with-a-very-long-domain-n",
+            "kind": "account",
+            "state": "compromised"
+          },
+          {
+            "value": "svc-account-01@corp-subsidiary-with-a-very-long-domain-name.example.com/svc-account-01@corp-subsidiary-with-a-very-long-domain-n",
+            "kind": "account",
+            "state": "attacker-controlled"
+          },
+          {
+            "value": "svc-account-02@corp-subsidiary-with-a-very-long-domain-name.example.com/svc-account-02@corp-subsidiary-with-a-very-long-domain-n",
+            "kind": "account",
+            "state": "attacker-controlled"
+          },
+          {
+            "value": "svc-account-03@corp-subsidiary-with-a-very-long-domain-name.example.com/svc-account-03@corp-subsidiary-with-a-very-long-domain-n",
+            "kind": "account",
+            "state": "attacker-controlled"
+          },
+          {
+            "value": "svc-account-04@corp-subsidiary-with-a-very-long-domain-name.example.com/svc-account-04@corp-subsidiary-with-a-very-long-domain-n",
+            "kind": "account",
+            "state": "clean"
+          },
+          {
+            "value": "svc-account-05@corp-subsidiary-with-a-very-long-domain-name.example.com/svc-account-05@corp-subsidiary-with-a-very-long-domain-n",
+            "kind": "account",
+            "state": "unknown"
+          },
+          {
+            "value": "svc-account-06@corp-subsidiary-with-a-very-long-domain-name.example.com/svc-account-06@corp-subsidiary-with-a-very-long-domain-n",
+            "kind": "account",
+            "state": "targeted-only"
+          },
+          {
+            "value": "svc-account-07@corp-subsidiary-with-a-very-long-domain-name.example.com/svc-account-07@corp-subsidiary-with-a-very-long-domain-n",
+            "kind": "account",
+            "state": "clean"
+          }
+        ]
+      },
+      "queryOutcomes": {
+        "ok": 30,
+        "zero_rows": 5,
+        "truncated": 1,
+        "syntax": 2
+      },
+      "citations": {
+        "resolved": 9,
+        "unresolved": 0,
+        "unresolvedIds": []
+      },
+      "citedQueries": [
+        {
+          "id": "q1",
+          "source": "SecurityEvent",
+          "purpose": "Windows logon and process events on the host near the ale.",
+          "kql": "SecurityEvent\n| where TimeGenerated between (datetime(2026-12-11T22:45:00Z) .. datetime(2026-12-12T01:00:00Z))\n| where Computer =~ \"srv-dc01\"\n| summarize total=count(), Ids=make_set(EventID)",
+          "outcome": "ok"
+        },
+        {
+          "id": "q2",
+          "source": "SecurityEvent",
+          "purpose": "Windows logon and process events on the host near the ale.",
+          "kql": "SecurityEvent\n| where TimeGenerated between (datetime(2026-12-11T00:00:00Z) .. datetime(2026-12-13T00:00:00Z))\n| where Computer =~ \"srv-dc01\"\n| summarize total=count(), Ids=make_set(EventID)",
+          "outcome": "ok"
+        },
+        {
+          "id": "q3",
+          "source": "SecurityEvent",
+          "purpose": "Windows logon and process events on the host near the ale.",
+          "kql": "SecurityEvent\n| where TimeGenerated between (datetime(2026-12-10T08:00:00Z) .. datetime(2026-12-10T09:30:00Z))\n| where Computer =~ \"srv-dc01\"\n| summarize total=count(), Ids=make_set(EventID)",
+          "outcome": "ok"
+        },
+        {
+          "id": "q4",
+          "source": "SecurityEvent",
+          "purpose": "Windows logon and process events on the host near the ale.",
+          "kql": "SecurityEvent\n| where TimeGenerated between (datetime(2026-12-09T00:00:00Z) .. datetime(2026-12-10T00:00:00Z))\n| where Computer =~ \"srv-dc01\"\n| summarize total=count(), Ids=make_set(EventID)",
+          "outcome": "ok"
+        },
+        {
+          "id": "q5",
+          "source": "SecurityEvent",
+          "purpose": "Windows logon and process events on the host near the ale.",
+          "kql": "SecurityEvent\n| where TimeGenerated between (datetime(2026-11-13T00:00:00Z) .. datetime(2026-12-20T00:00:00Z))\n| where Computer =~ \"srv-dc01\"\n| summarize total=count(), Ids=make_set(EventID)",
+          "outcome": "truncated"
+        },
+        {
+          "id": "q6",
+          "source": "SecurityEvent",
+          "purpose": "Windows logon and process events on the host near the ale.",
+          "kql": "SecurityEvent\n| where TimeGenerated between (datetime(2026-12-11T23:00:00Z) .. datetime(2026-12-11T23:05:00Z))\n| where Computer =~ \"srv-dc01\"\n| summarize total=count(), Ids=make_set(EventID)",
+          "outcome": "ok"
+        },
+        {
+          "id": "q7",
+          "source": "SecurityEvent",
+          "purpose": "Windows logon and process events on the host near the ale.",
+          "kql": "SecurityEvent\n| where TimeGenerated between (datetime(2026-12-08T10:00:00Z) .. datetime(2026-12-08T11:15:00Z))\n| where Computer =~ \"srv-dc01\"\n| summarize total=count(), Ids=make_set(EventID)",
+          "outcome": "zero_rows"
+        },
+        {
+          "id": "q8",
+          "source": "SecurityEvent",
+          "purpose": "Windows logon and process events on the host near the ale.",
+          "kql": "SecurityEvent\n| where TimeGenerated between (datetime(2026-12-11T12:00:00Z) .. datetime(2026-12-11T13:00:00Z))\n| where Computer =~ \"srv-dc01\"\n| summarize total=count(), Ids=make_set(EventID)",
+          "outcome": "ok"
+        }
+      ]
+    }
+  ]
+}

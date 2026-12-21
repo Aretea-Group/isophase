@@ -1,26 +1,18 @@
-import type { RunArtifact, RunResult } from "../../data/runs.ts";
+import type { RunArtifact } from "../../data/runs.ts";
 import { alertFactsFromResult } from "../../view/alert.ts";
+import { leanTone } from "../../view/case.ts";
 import type { QueueRow } from "../../view/coverage.ts";
 import {
-  bandTone,
-  impactTone,
   pad,
   severityOf,
   severityTag,
   severityTone,
-  shortImpact,
   shortModel,
   truncate,
   type Line,
   type Span,
 } from "../../view/format.ts";
-import {
-  pendingCount,
-  runStateTone,
-  toResultRow,
-  toRunRow,
-  type LivenessInput,
-} from "../../view/run-list.ts";
+import { pendingCount, runStateTone, toRunRow, type LivenessInput } from "../../view/run-list.ts";
 
 /**
  * One line per row, drawn by hand rather than by `SelectRenderable`.
@@ -40,7 +32,6 @@ const MARKER_WIDTH = 2;
  * single-line layout exists to remove.
  */
 const OUTCOME_WIDTH = 9;
-const IMPACT_WIDTH = 11;
 /**
  * The model column, which now flexes with the sidebar.
  *
@@ -149,9 +140,9 @@ export function runRows(
       ? pending === undefined
         ? row.detail
         : `${row.done}/${row.planned ?? "?"} done`
-      : row.tpPercent === undefined
+      : row.assessment === undefined
         ? row.detail
-        : `TP ${row.tpPercent}%`;
+        : row.assessment.short;
 
     // The model stays, unlike the run id: this corpus reruns the same alert across tiers, so it is
     // what actually tells two otherwise identical rows apart. The run id identifies a file, and the
@@ -173,45 +164,15 @@ export function runRows(
         { text: `${severity} `, tone: severityTone(facts?.severity ?? "Unknown") },
         { text: pad(truncate(row.label, room), room), bold: isSelected },
         { text: model === "" ? "" : ` ${model}`, tone: "dim" },
-        { text: ` ${outcomeText}`, tone: live ? "running" : bandTone(row.band) },
-      ],
-      isSelected,
-      width,
-    );
-  });
-}
-
-/** Alerts within the selected run, one line each, with the impact the run list has no room for. */
-export function resultRows(results: RunResult[], selected: number, width: number): Line[] {
-  return results.map((result, at) => {
-    const row = toResultRow(result, width);
-    const facts = alertFactsFromResult(result);
-    const impact = shortImpact(result.summary?.impact) ?? "";
-    const outcome = row.pending
-      ? "running"
-      : row.failed
-        ? "FAIL"
-        : row.tpPercent === undefined
-          ? "—"
-          : `TP ${row.tpPercent}%`;
-    const tone = row.pending ? "running" : row.failed ? "failed" : undefined;
-
-    const outcomeText = truncate(outcome, 7).padStart(7);
-    const impactText = pad(truncate(impact, IMPACT_WIDTH - 1), IMPACT_WIDTH - 1);
-    const room = Math.max(
-      1,
-      width - MARKER_WIDTH - 2 - facts.severityTag.length - 1 - 1 - 7 - 1 - (IMPACT_WIDTH - 1),
-    );
-    const isSelected = at === selected;
-
-    return highlight(
-      [
-        marker(isSelected),
-        { text: `${row.glyph} `, tone: tone ?? "ok" },
-        { text: `${facts.severityTag} `, tone: severityTone(facts.severity) },
-        { text: pad(truncate(row.title, room), room), bold: isSelected },
-        { text: ` ${outcomeText}`, tone: tone ?? bandTone(row.band) },
-        { text: ` ${impactText}`, tone: impactTone(result.summary?.impact) },
+        {
+          text: ` ${outcomeText}`,
+          tone: live
+            ? "running"
+            : row.assessment === undefined
+              ? "dim"
+              : leanTone(row.assessment.lean),
+          bold: !live && row.assessment !== undefined,
+        },
       ],
       isSelected,
       width,

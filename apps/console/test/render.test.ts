@@ -77,7 +77,8 @@ when("dashboard", () => {
     const { setup, app, frame } = await mount();
     const output = frame();
 
-    expect(output).toContain("[3] Case");
+    // "Alert", so only one thing on screen is called Case (PRD-15 D2).
+    expect(output).toContain("[3] Alert");
     expect(output).toContain("[2] Runs");
     expect(output).toContain("SOC ANALYST CONSOLE");
     expect(output).toContain("read-only");
@@ -105,7 +106,7 @@ when("dashboard", () => {
     unmount(setup, app);
   });
 
-  test("names the verdict band, not just the split", async () => {
+  test("states the call in words, never as a split", async () => {
     const { setup, app, frame } = await mount();
     // [4] shows the queue selection's own alert while [1] has focus (PRD-5 §7), and the console
     // opens on the queue. This test is about a run's verdict, so it selects the run list.
@@ -113,13 +114,13 @@ when("dashboard", () => {
     await setup.renderOnce();
     const output = frame();
 
-    // `verdictBand` has classified 30-70 as inconclusive since PRD-3 and rendered it nowhere; a
-    // reader of "TP 94%" should not have to work out which side of the band that falls.
-    expect(output).toContain("TRUE POSITIVE");
-    // The counter-argument is named as one rather than stacked as a second fact.
-    expect(output).toContain("FOR — TRUE POSITIVE");
-    expect(output).toContain("AGAINST — FALSE POSITIVE");
-    // Impact is no longer rendered here; it survives as a column in the alert list.
+    // The call is the D9 label (PRD-15 D3, D6): no likelihood bar, no percentage, no impact. The
+    // reasons are Why and Against, never "For — true positive" arguing a side it rejected.
+    expect(output).toContain("AGENT SAYS  True positive");
+    expect(output).toContain("WHY");
+    expect(output).toContain("AGAINST");
+    expect(output).not.toContain("FOR — TRUE POSITIVE");
+    expect(output).not.toMatch(/TP\s+\d+%/);
     expect(output).not.toContain("IMPACT ");
     unmount(setup, app);
   });
@@ -138,7 +139,7 @@ when("dashboard", () => {
   test("never lets a list row outgrow its pane", async () => {
     const { readRuns } = await import("../src/data/runs.ts");
     const snapshot = await readRuns(join(FIXTURES, "runs"));
-    const { runRows, resultRows } = await import("../src/ui/panes/lists.ts");
+    const { runRows } = await import("../src/ui/panes/lists.ts");
     const { lineText } = await import("../src/view/format.ts");
 
     // A row one character over its pane wraps, and a wrapped row is a two-line row again — which
@@ -146,11 +147,6 @@ when("dashboard", () => {
     for (const width of [30, 44, 60]) {
       for (const row of runRows(snapshot.runs, Date.now(), new Set(), 0, width)) {
         expect(lineText(row).length).toBeLessThanOrEqual(width);
-      }
-      for (const run of snapshot.runs) {
-        for (const row of resultRows(run.results, 0, width)) {
-          expect(lineText(row).length).toBeLessThanOrEqual(width);
-        }
       }
     }
   });
@@ -164,7 +160,9 @@ when("dashboard", () => {
     // Five fixture runs, five rows. The second line per run carried the run id and the model, and
     // halved how many runs fitted on screen to do it.
     expect(rows.length).toBeGreaterThanOrEqual(5);
-    for (const row of rows) expect(row).toMatch(/TP \d+%|done|m\d\ds|last written/);
+    // The call's short form (PRD-15 D3), never `TP 20%`.
+    for (const row of rows)
+      expect(row).toMatch(/\b(TP|FP|BP|NF)\s*│|\?\s*│|done|m\d\ds|last written/);
     unmount(setup, app);
   });
 
@@ -355,31 +353,31 @@ when("selection", () => {
 });
 
 when("tabs", () => {
-  test("Activity lists the tool calls and summarises the tables queried", async () => {
+  test("Investigation lists every call as a check, with one footer line", async () => {
     const { setup, app, frame } = await mount();
     // cc6430ca is the alert whose transcript the fixtures carry.
     await selectRun(setup, frame, "cc6430ca");
     expect(frame()).toContain("[4] cc6430ca");
 
-    // Activity is two tabs along now: the stream moved next to the verdict (PRD-5 §12.1).
-    setup.mockInput.pressKey("]");
+    // Investigation is one along from Case (PRD-15 D2).
     setup.mockInput.pressKey("]");
     await setup.renderOnce();
 
     const output = frame();
-    expect(output).toContain("query_security_data");
+    expect(output).toContain("INVESTIGATION");
     expect(output).toContain("get_security_schema");
-    expect(output).toContain("submit_investigation");
-    // The aggregate answer, without opening a single call.
     expect(output).toContain("SecurityEvent");
-    expect(output).toContain("no web_search / web_fetch calls");
+    expect(output).toContain("submitted — True positive");
+    // Turns, tokens and cost on one footer line; no step row carries a cost.
+    expect(output).toMatch(/turns · 11 calls ·/);
+    expect(output.split("\n").filter((line) => line.includes("$"))).toHaveLength(1);
     unmount(setup, app);
   });
 
   test("Transcript reads the investigation as a conversation and expands a block", async () => {
     const { setup, app, frame } = await mount();
     await selectRun(setup, frame, "cc6430ca");
-    setup.mockInput.pressKey("]");
+    // Raw is the third tab (PRD-15 D2).
     setup.mockInput.pressKey("]");
     setup.mockInput.pressKey("]");
     await setup.renderOnce();
@@ -402,30 +400,6 @@ when("tabs", () => {
 
     // The preview's own prompt is gone once the full text has been read back from disk.
     expect(frame()).not.toContain("load the full text");
-    unmount(setup, app);
-  });
-
-  test("Stream renders the live feed shape trace.ts already narrates", async () => {
-    const { setup, app, frame } = await mount();
-    await selectRun(setup, frame, "cc6430ca");
-    // One press: the agent stream sits immediately after the verdict now (PRD-5 §12.1).
-    setup.mockInput.pressKey("]");
-    await setup.renderOnce();
-
-    const output = frame();
-    expect(output).toContain("agent start");
-    expect(output).toContain("turn 1");
-    // One line per turn and one per tool call — the shape trace.ts prints to stdout.
-    expect(output).toContain("→ get_security_schema");
-    // The result line reports what came back, not the name of the call it came back from — that is
-    // on the → line directly above and was costing the widest column on the row to repeat. This is
-    // the one place the pane deliberately differs from what `trace.ts` prints to stdout, which has
-    // no right edge to run out of; see the note on `streamBody`.
-    expect(output).toContain("← 168 ch");
-    expect(output).not.toContain("← query_security_data");
-    // Models write markdown in their reasoning; the preview renders the emphasis rather than the
-    // asterisks that carried it.
-    expect(output).not.toContain("**");
     unmount(setup, app);
   });
 

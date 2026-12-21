@@ -25,6 +25,14 @@ export const COLOR = {
   borderFocused: "#00afd7",
   title: "#d7d7d7",
   selected: "#005f87",
+  /**
+   * The selected row of the Case and Investigation tabs (PRD-15 D2).
+   *
+   * A faint band rather than the list's `selected` blue: these are reading panes, and a solid bar
+   * across four lines of reasoning made the text under it hard to read. The bar in the indent
+   * carries the selection without colour.
+   */
+  band: "#1b2b36",
   running: "#00afd7",
   stale: "#767676",
   failed: "#d75f5f",
@@ -86,6 +94,8 @@ export function toneColor(tone: Tone | undefined): string {
       return COLOR.brandSecondary;
     case "selected":
       return COLOR.selected;
+    case "band":
+      return COLOR.band;
     default:
       return COLOR.text;
   }

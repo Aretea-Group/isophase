@@ -6,6 +6,7 @@ import {
   type CliRenderer,
   type KeyEvent,
 } from "@opentui/core";
+import { assessmentOf, citationIds } from "@soc/contracts";
 import type { InvestigationControl, LiveRun } from "@soc/investigator/control";
 import type { ModelChoice } from "@soc/investigator/model";
 
@@ -16,7 +17,7 @@ import { aggregate, indexAll, resolveTracePath, runTotals, type Aggregate } from
 import { readAlert, readEvent, readToolResult } from "../data/trace-detail.ts";
 import { indexTrace, type ToolCall, type TraceIndex } from "../data/trace-index.ts";
 import type { ConsoleEnv } from "../env.ts";
-import { queryLanguageForCall, type ActivityRow } from "../view/activity.ts";
+import { queryLanguageForCall } from "../view/activity.ts";
 import {
   alertFactsFromAlert,
   alertFactsFromResult,
@@ -25,19 +26,21 @@ import {
   remediationLines,
   type AlertFacts,
 } from "../view/alert.ts";
+import { caseLines as caseTabLines, leanTone, toCaseView, type CaseRow } from "../view/case.ts";
 import { selectedSourceId } from "../view/config.ts";
 import { duplicateSpend, queueRows } from "../view/coverage.ts";
+import { alertDayOf } from "../view/digest.ts";
 import {
-  bandLabel,
   definitionRow,
   linesText,
   prose,
   plural,
   truncate,
-  verdictBand,
   wrap,
   type Line,
+  type Tone,
 } from "../view/format.ts";
+import { stepActivityRow, toInvestigationView } from "../view/investigation.ts";
 import {
   CASE_MAX_HEIGHT,
   MIN_WIDTH,
@@ -50,36 +53,30 @@ import {
 import { RUN_STATE_WORD, classifyRun, isPending, resultsWithPending } from "../view/run-list.ts";
 import { toTranscript, transcriptLines, type TranscriptBlock } from "../view/transcript.ts";
 import { pendingLine, queueLines, runRows, scrollOffset, windowed } from "./panes/lists.ts";
-import {
-  activityBody,
-  callArgsText,
-  callDetail,
-  configBody,
-  progressBody,
-  streamBody,
-  verdictBody,
-} from "./panes/main.ts";
+import { callArgsText, callDetail, configBody } from "./panes/main.ts";
 import { styled } from "./styled.ts";
 import { COLOR } from "./theme.ts";
 
-type Tab = "verdict" | "activity" | "transcript" | "stream";
+type Tab = "case" | "investigation" | "raw";
 type Focus = 1 | 2 | 3 | 4;
 type Screen = "dashboard" | "config" | "help";
 
 /**
- * Order matters: the stream sits beside the verdict because those are the two an analyst watches.
- * Activity and Transcript are for going back over a finished run, so they follow.
+ * Three tabs, each with one job (PRD-15 D2, G1).
+ *
+ * Case answers "what did the agent conclude, and should I believe it?"; Investigation answers
+ * "what did it check, and what did each check find?" and is the one to watch while a run is live;
+ * Raw is the transcript, for audit. Agent stream and Activity showed the same calls twice and
+ * explained neither, so they merged into Investigation.
  */
-const TABS: Tab[] = ["verdict", "stream", "activity", "transcript"];
+const TABS: Tab[] = ["case", "investigation", "raw"];
 // Each glyph lights two adjacent quadrants in clockwise order: top, right, bottom, left.
 const LOGO_SPINNER = ["▀", "▐", "▄", "▌"] as const;
 
-/** Display names. "stream" alone did not say whose. */
 const TAB_LABEL: Record<Tab, string> = {
-  verdict: "verdict",
-  stream: "agent stream",
-  activity: "activity",
-  transcript: "transcript",
+  case: "case",
+  investigation: "investigation",
+  raw: "raw",
 };
 /**
  * Sidebar geometry lives in `view/layout.ts`.
@@ -231,8 +228,9 @@ const HELP_SECTIONS: { heading: string; keys: [string, string][]; notes?: string
       ["1 2 3 4", "focus Alerts, Runs, Case, Main"],
       ["j k ↓ ↑", "move within the focused panel"],
       ["g G", "first / last"],
-      ["[ ]", "previous / next tab — Verdict · Agent stream · Activity · Transcript"],
-      ["⏎", "expand the selected call, or load a transcript block in full"],
+      ["[ ]", "previous / next tab — Case · Investigation · Raw"],
+      ["⏎", "in [4]: open the selected row or step in full; on a collapsed section, toggle it"],
+      ["g", "in Case: go to the first step the selected row cites, on Investigation"],
       ["⎋", "back, or clear the filter"],
       ["/", "filter the focused list — see WHILE FILTERING below"],
       ["y", "copy the focused pane — on a call, the exact source query"],
@@ -260,7 +258,6 @@ const HELP_SECTIONS: { heading: string; keys: [string, string][]; notes?: string
     keys: [
       ["r", "re-run this alert with context and a chosen model"],
       ["x", "cancel a running investigation"],
-      ["F", "Agent stream: follow the tail, or stop following"],
     ],
   },
   {
@@ -298,16 +295,18 @@ const HELP_SECTIONS: { heading: string; keys: [string, string][]; notes?: string
     notes: ["Confirm always starts on Cancel. Nothing is spent by a key you were already holding."],
   },
   {
-    heading: "IMPACT",
+    heading: "THE CALL",
     keys: [
-      ["none", "attempted, and achieved nothing"],
-      ["contained", "succeeded, then was stopped or reverted"],
-      ["confirmed-compromise", "achieved something that matters"],
-      ["unknown", "the available telemetry cannot say"],
+      ["TP", "True positive"],
+      ["BP", "Benign positive — authorised activity"],
+      ["FP", "False positive, or False positive — rule misfire"],
+      ["NF", "Likely benign — nothing malicious found: the call rests only on finding nothing"],
+      ["?", "Undetermined: the evidence did not separate the two readings"],
     ],
     notes: [
-      "The agent's own field, submitted alongside TP/FP. A brute force where every attempt failed " +
-        "is a true positive with impact 'none'.",
+      "The Case tab shows the agent's call in words and the reasoning behind it, never a " +
+        "percentage. A step id followed by 'empty' returned nothing; 'truncated' was cut. " +
+        "'uncited' marks reasoning that names no query.",
     ],
   },
 ];
@@ -337,7 +336,9 @@ function resultHaystack(result: RunResult): string {
     result.alertId,
     result.alertTitle ?? "",
     result.alert?.severity ?? "",
-    bandLabel(verdictBand(result.summary?.tpPercent)),
+    result.summary?.tpPercent === undefined
+      ? ""
+      : assessmentOf(result.summary.tpPercent, result.summary.benignBasis).label,
   ]
     .join(" ")
     .toLowerCase();
@@ -429,10 +430,19 @@ interface State {
   indexes: Map<string, TraceIndex>;
   growing: Set<string>;
   aggregate?: Aggregate;
-  activityRows: ActivityRow[];
-  activitySelected: number;
+  /** The Case tab's selectable rows, as last drawn, and which one is selected (PRD-15 D2). */
+  caseRows: CaseRow[];
+  caseSelected: number;
+  /** ⏎ on a Case row opens its detail; ⎋ returns. */
+  caseDetail: boolean;
+  /** Collapsible Case sections the analyst has expanded. */
+  caseExpanded: Set<string>;
+  /** The Investigation tab's steps, as last drawn, and the selected one; -1 is "none yet". */
+  invSteps: ToolCall[];
+  invSelected: number;
+  /** The line each step starts on, for scrolling the selection into view. */
+  invStepLine: number[];
   detailOpen: boolean;
-  follow: boolean;
   /** The alert under investigation, from the artifact and enriched from the transcript. */
   alertFacts?: AlertFacts;
   transcriptBlocks: TranscriptBlock[];
@@ -573,6 +583,21 @@ function composeHint(compose: ComposeState): string {
   return "type to fill   ↑ ↓ ⇥ move   ⏎ accept   ⎋ close";
 }
 
+/** The citation ids the submitted summary resolved, for the Investigation tab's ● (D4). */
+function citedIds(result: RunResult): Set<string> {
+  const summary = result.summary;
+  if (summary === undefined || result.citations === undefined) return new Set();
+  const unresolved = new Set(result.citations.unresolvedIds ?? []);
+  const texts = [
+    summary.tpReason,
+    summary.fpReason,
+    ...(summary.keyEvidence ?? []),
+    ...(summary.researchDone ?? []),
+  ];
+  const ids = texts.flatMap((text) => (text === undefined ? [] : citationIds(text)));
+  for (const item of summary.wouldFlip ?? []) if (item.cite !== undefined) ids.push(item.cite);
+  return new Set(ids.filter((id) => !unresolved.has(id)));
+}
 export async function runApp(options: AppOptions): Promise<AppHandle> {
   const { env, runsDir, tracesDir } = options;
   const owned = options.renderer === undefined;
@@ -597,7 +622,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     unreadable: [],
     runIndex: 0,
     resultIndex: 0,
-    tab: "verdict",
+    tab: "case",
     /**
      * The queue is what you open the console to look at — when there is one.
      *
@@ -609,10 +634,14 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     screen: "dashboard",
     indexes: new Map(),
     growing: new Set(),
-    activityRows: [],
-    activitySelected: 0,
+    caseRows: [],
+    caseSelected: 0,
+    caseDetail: false,
+    caseExpanded: new Set(),
+    invSteps: [],
+    invSelected: -1,
+    invStepLine: [],
     detailOpen: false,
-    follow: true,
     transcriptBlocks: [],
     transcriptSelected: 0,
     runScroll: 0,
@@ -912,6 +941,14 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       return;
     }
     const key = `${run.runId}-${result.alertId}`;
+    if (key !== state.indexKey) {
+      // A different investigation: its Case opens at the top, and Investigation follows it afresh.
+      state.caseSelected = 0;
+      state.caseDetail = false;
+      state.caseExpanded = new Set();
+      state.invSelected = -1;
+      state.detailOpen = false;
+    }
     state.alertFacts = alertFactsFromResult(result);
     state.transcriptSelected = 0;
     state.expandedText = undefined;
@@ -1059,7 +1096,8 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
         : alertLines(caseFacts, sidebarWidth - 3);
     caseText.content = styled(caseLines);
     caseBox.title = truncate(
-      `[3] Case${caseFacts === undefined ? "" : ` — ${caseFacts.alertId.slice(0, 8)}`}`,
+      // "Alert", so only one thing on screen is called Case (PRD-15 D2).
+      `[3] Alert${caseFacts === undefined ? "" : ` — ${caseFacts.alertId.slice(0, 8)}`}`,
       sidebarWidth - 4,
     );
 
@@ -1175,8 +1213,10 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       composeBox.title = truncate(composeTitle(state.compose), Math.max(8, overlayWidth - 4));
     }
 
-    mainScroll.stickyScroll = state.tab === "stream" && state.follow;
-    mainScroll.stickyStart = "bottom";
+    // The Investigation tab follows a live run by moving its selection, not by sticking to the
+    // bottom: a selected step stays put while new steps append (PRD-15 D2).
+    mainScroll.stickyScroll = false;
+    revealSelection();
 
     /**
      * Three states, in priority order: a one-shot notice, then the durable status, then the keys.
@@ -1251,8 +1291,44 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       // Stopped at the reading measure, like the section rules below it. Run to the pane's own edge
       // it was the one horizontal line on a wide terminal that did not share a right margin with
       // the others, which reads as an oversight rather than as a different kind of divider.
-      [{ text: `  ${"─".repeat(Math.max(0, measure(width) - 2))}`, tone: "dim" }],
+      // The rule takes the call's colour (PRD-15 §12 A1): red, green, amber, or neutral for a call
+      // that rests on absence. A live run, or one with no submission, keeps the plain rule. The
+      // label on the Case tab still carries the meaning, so colour never stands alone.
+      [{ text: `  ${"─".repeat(Math.max(0, measure(width) - 2))}`, tone: ruleTone() }],
     ];
+  }
+
+  function ruleTone(): Tone {
+    const result = currentResult();
+    const tp = result?.summary?.tpPercent;
+    if (result === undefined || tp === undefined || isPending(result)) return "dim";
+    return leanTone(assessmentOf(tp, result.summary?.benignBasis).lean);
+  }
+
+  /** Keep the selected Case row or Investigation step on screen (PRD-15 D2). */
+  function revealSelection(): void {
+    if (state.screen !== "dashboard" || state.mainSource !== "run") return;
+    let top: number | undefined;
+    let bottom: number | undefined;
+    if (state.tab === "case" && !state.caseDetail) {
+      let line = 0;
+      let selectable = 0;
+      for (const row of state.caseRows) {
+        if (row.selectable && selectable++ === state.caseSelected) {
+          top = line;
+          bottom = line + row.lines.length;
+          break;
+        }
+        line += row.lines.length;
+      }
+    } else if (state.tab === "investigation" && !state.detailOpen && state.invSelected >= 0) {
+      top = state.invStepLine[state.invSelected];
+      bottom = top === undefined ? undefined : top + 2;
+    }
+    if (top === undefined || bottom === undefined) return;
+    const height = Math.max(1, mainScroll.height);
+    if (top < mainScroll.scrollTop) mainScroll.scrollTop = top;
+    else if (bottom > mainScroll.scrollTop + height) mainScroll.scrollTop = bottom - height;
   }
 
   function mainBody(paneWidth: number): Line[] {
@@ -1387,17 +1463,36 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     const queryLanguage = (call: ToolCall): string | undefined =>
       queryLanguageForCall(activeRun, call);
 
-    // An in-flight investigation has no verdict — the agent submits one call at the end — so the
-    // Verdict tab reports progress instead of an empty assessment (PRD-3 §13).
     // Prose width is `measure`'s decision and nothing else's — see the note there on why there is
     // no cap. Everything on this screen takes the pane it is given.
-    if (state.tab === "verdict") {
-      return isPending(result)
-        ? progressBody(state.alertFacts, state.index, traced, measure(width), queryLanguage)
-        : verdictBody(result, state.alertFacts, measure(width));
+    if (state.tab === "case") {
+      // The Case tab is laid out for its usable width: the pane less its two-column indent.
+      const usable = measure(width) - 2;
+      const view = toCaseView({
+        result,
+        ...(state.alertFacts === undefined ? {} : { facts: state.alertFacts }),
+        ...(state.index === undefined ? {} : { index: state.index }),
+        live: isPending(result),
+        width: usable,
+        expanded: state.caseExpanded,
+        isKql: (call) => (queryLanguage(call) ?? "kql") === "kql",
+      });
+      state.caseRows = view.rows;
+      const selectable = view.rows.filter((row) => row.selectable);
+      state.caseSelected = Math.min(state.caseSelected, Math.max(0, selectable.length - 1));
+      const chosen = selectable[state.caseSelected];
+      if (state.caseDetail && chosen?.detail !== undefined) {
+        const indented: Line[] = [""];
+        for (const line of chosen.detail) {
+          indented.push(typeof line === "string" ? `  ${line}` : [{ text: "  " }].concat(line));
+        }
+        return indented;
+      }
+      // Only draw the selection while [4] holds focus: the band is what ↑/↓ will move.
+      return caseTabLines(view, state.focus === 4 ? state.caseSelected : -1, usable);
     }
 
-    if (state.tab === "transcript") {
+    if (state.tab === "raw") {
       if (state.index === undefined) return noTranscriptLines(waiting, measure(width));
       state.transcriptBlocks = toTranscript(state.index, width, queryLanguage);
       // A tailing transcript grows underneath the selection; clamp rather than let it point past
@@ -1416,17 +1511,31 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
 
     if (state.index === undefined) return noTranscriptLines(waiting, measure(width));
 
-    if (state.tab === "stream") return streamBody(state.index, width, queryLanguage);
-
-    const rendered = activityBody(state.index, width, state.activitySelected, queryLanguage);
-    state.activityRows = rendered.selectable;
-    state.activitySelected = Math.min(
-      state.activitySelected,
-      Math.max(0, state.activityRows.length - 1),
-    );
-    if (!state.detailOpen) return rendered.lines;
-    const row = rendered.selectable[state.activitySelected];
-    return row === undefined ? rendered.lines : callDetail(row, width);
+    // Investigation. The follow rule (D2): with the newest step selected, or nothing yet, a live
+    // run's new steps move the selection to the newest; any other selection stays put.
+    const steps = state.index.toolCalls;
+    const newest = steps.length - 1;
+    const following = state.invSelected === -1 || state.invSelected >= state.invSteps.length - 1;
+    if (!state.index.complete && following) state.invSelected = newest;
+    else if (state.invSelected === -1) state.invSelected = 0;
+    state.invSelected = Math.min(state.invSelected, Math.max(0, newest));
+    const view = toInvestigationView({
+      index: state.index,
+      width: measure(width),
+      selected: state.invSelected,
+      ...(() => {
+        const day = alertDayOf(result.alert?.startTimeUtc, result.alert?.timeGenerated);
+        return day === undefined ? {} : { alertDay: day };
+      })(),
+      cited: citedIds(result),
+      submitted: !isPending(result) && result.summary !== undefined,
+      isKql: (call) => (queryLanguage(call) ?? "kql") === "kql",
+    });
+    state.invSteps = view.steps;
+    state.invStepLine = view.stepLine;
+    if (!state.detailOpen) return view.lines;
+    const call = view.steps[state.invSelected];
+    return call === undefined ? view.lines : callDetail(stepActivityRow(call), width);
   }
 
   /**
@@ -1805,6 +1914,37 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
   }
 
   // ---- input -------------------------------------------------------------------------------
+  /** ⏎ on a Case row: toggle a collapsed section, or open the row's detail (PRD-15 D2). */
+  function openCaseRow(): void {
+    const row = state.caseRows.filter((candidate) => candidate.selectable)[state.caseSelected];
+    if (row === undefined) return;
+    if (row.collapsible === true) {
+      if (state.caseExpanded.has(row.key)) state.caseExpanded.delete(row.key);
+      else state.caseExpanded.add(row.key);
+      return;
+    }
+    if (row.detail !== undefined) {
+      state.caseDetail = true;
+      mainScroll.scrollTo(0);
+    }
+  }
+
+  /** `g` on a Case row: Investigation, with the first step the row cites selected (PRD-15 D2). */
+  function goToCitedStep(): void {
+    const row = state.caseRows.filter((candidate) => candidate.selectable)[state.caseSelected];
+    const calls = state.index?.toolCalls ?? [];
+    for (const id of row?.cites ?? []) {
+      const at = calls.findIndex((call) => call.citationId === id);
+      if (at === -1) continue;
+      state.tab = "investigation";
+      state.invSelected = at;
+      state.detailOpen = false;
+      state.caseDetail = false;
+      render();
+      return;
+    }
+  }
+
   function moveSelection(delta: number): void {
     // Config and help take over pane [4] entirely, so j/k belong to what is on screen. Without
     // this they moved the run selection behind the overlay, and leaving it reselected a different
@@ -1840,16 +1980,22 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     } else if (state.focus === 3) {
       caseScroll.scrollBy(delta * 2);
     } else if (state.focus === 4) {
-      if (state.tab === "transcript") {
+      if (state.screen === "dashboard" && state.mainSource === "run" && state.tab === "raw") {
         state.transcriptSelected = Math.min(
           Math.max(0, state.transcriptSelected + delta),
           Math.max(0, state.transcriptBlocks.length - 1),
         );
         state.expandedText = undefined;
-      } else if (state.tab === "activity" && !state.detailOpen) {
-        state.activitySelected = Math.min(
-          Math.max(0, state.activitySelected + delta),
-          Math.max(0, state.activityRows.length - 1),
+      } else if (state.mainSource === "run" && state.tab === "case" && !state.caseDetail) {
+        const count = state.caseRows.filter((row) => row.selectable).length;
+        state.caseSelected = Math.min(
+          Math.max(0, state.caseSelected + delta),
+          Math.max(0, count - 1),
+        );
+      } else if (state.mainSource === "run" && state.tab === "investigation" && !state.detailOpen) {
+        state.invSelected = Math.min(
+          Math.max(0, state.invSelected + delta),
+          Math.max(0, state.invSteps.length - 1),
         );
       } else {
         mainScroll.scrollBy(delta * 2);
@@ -2072,6 +2218,18 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       // 154-alert queue, while `?` advertised "first / last".
       case "g":
         key.stopPropagation();
+        // On the Case tab, `g` follows the selected row to the first step it cites (PRD-15 D2).
+        // Without a trace, or on a row that cites nothing, it does nothing.
+        if (
+          !key.shift &&
+          state.focus === 4 &&
+          state.screen === "dashboard" &&
+          state.mainSource === "run" &&
+          state.tab === "case"
+        ) {
+          goToCitedStep();
+          return;
+        }
         moveSelection(key.shift ? 1_000_000 : -1_000_000);
         return;
       // `[` and `]` rather than ⇥. Tab is the terminal's own focus key and reads as "move focus",
@@ -2082,8 +2240,9 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
         state.screen = "dashboard";
         state.tab =
           TABS[(TABS.indexOf(state.tab) + (name === "[" ? TABS.length - 1 : 1)) % TABS.length] ??
-          "verdict";
+          "case";
         state.detailOpen = false;
+        state.caseDetail = false;
         mainScroll.scrollTo(0);
         render();
         return;
@@ -2095,11 +2254,6 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       case "?":
         key.stopPropagation();
         state.screen = state.screen === "help" ? "dashboard" : "help";
-        render();
-        return;
-      case "F":
-        key.stopPropagation();
-        state.follow = !state.follow;
         render();
         return;
       /**
@@ -2148,16 +2302,19 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
         return;
       case "return":
         key.stopPropagation();
-        // Only expansion. Walking panes with ⏎ was confusing — the number keys already do that,
-        // and 1-4 is unambiguous in a way "inwards" is not. What is left is the one thing with no
-        // other route: the arguments behind a call, and the full text behind a transcript block.
-        if (state.tab === "activity") state.detailOpen = true;
-        else if (state.tab === "transcript") void loadExpanded();
+        // Only expansion, and only while [4] has focus (PRD-15 D2). Walking panes with ⏎ was
+        // confusing — the number keys already do that. What is left is the one thing with no
+        // other route: a row's full text, a step's call, a transcript block in full.
+        if (state.focus !== 4 || state.screen !== "dashboard" || state.mainSource !== "run") return;
+        if (state.tab === "case") openCaseRow();
+        else if (state.tab === "investigation") state.detailOpen = true;
+        else void loadExpanded();
         render();
         return;
       case "escape":
         key.stopPropagation();
         if (state.expandedText !== undefined) state.expandedText = undefined;
+        else if (state.caseDetail) state.caseDetail = false;
         else if (state.detailOpen) state.detailOpen = false;
         else if (state.screen !== "dashboard") state.screen = "dashboard";
         else if (state.filter !== "") {
@@ -2211,10 +2368,10 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
           ? linesText(runRows(visibleRuns(), Date.now(), state.growing, -1, 120))
           : linesText(queueLines(visibleQueue(), -1, 118));
       what = state.focus === 2 ? "run list" : "alert queue";
-    } else if (state.detailOpen && state.tab === "activity") {
-      const row = state.activityRows[state.activitySelected];
-      text = row === undefined ? "" : callArgsText(row);
-      what = row?.kind === "call" && row.toolName === "query_security_data" ? "query" : "arguments";
+    } else if (state.detailOpen && state.tab === "investigation") {
+      const call = state.invSteps[state.invSelected];
+      text = call === undefined ? "" : callArgsText(stepActivityRow(call));
+      what = call?.toolName === "query_security_data" ? "query" : "arguments";
     } else {
       text = linesText(mainBody(width));
       what = state.screen === "dashboard" ? state.tab : state.screen;

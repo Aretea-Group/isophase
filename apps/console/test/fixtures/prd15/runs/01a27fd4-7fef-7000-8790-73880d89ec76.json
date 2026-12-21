@@ -1,0 +1,149 @@
+{
+  "runId": "01a27fd4-7fef-7000-8790-73880d89ec76",
+  "startedAt": "2026-12-16T17:09:22.544Z",
+  "completedAt": "2026-12-16T17:09:55.158Z",
+  "status": "completed",
+  "alertCount": 1,
+  "plannedAlerts": [
+    {
+      "alertId": "9f7f5623-fb58-6c8c-db3a-094c293e791d",
+      "alertTitle": "AWS console sign-in by bob.jones from an external address"
+    }
+  ],
+  "config": {
+    "thinkingLevel": "medium",
+    "resultMaxChars": 40000,
+    "source": {
+      "kind": "microsoft-sentinel",
+      "connector": "mock-sentinel-rest",
+      "target": "http://localhost:8787",
+      "queryLanguage": "kql"
+    },
+    "sources": [
+      {
+        "kind": "microsoft-sentinel",
+        "connector": "mock-sentinel-rest",
+        "target": "http://localhost:8787",
+        "queryLanguage": "kql",
+        "id": "sentinel"
+      }
+    ],
+    "schemaCoverage": false,
+    "webSearchConfigured": true,
+    "webSearchUsed": false
+  },
+  "provenance": {
+    "promptHash": "9b3097c77036",
+    "submissionHash": "ea3bd1aa7e31",
+    "piVersion": "core@1.1.0+ai@1.1.0",
+    "packageVersion": "1.0.2",
+    "instructionsLabel": "soc-triage-v12-query-skills",
+    "corpus": {
+      "anchorUtc": "2026-12-15T17:17:19.635Z",
+      "offsetMs": 26629519635,
+      "telemetryRevision": "da6d06ffc59dd3eb1e7a2d58c401c2af2da79eeb",
+      "alertSetHash": "0f77c77e2d90",
+      "queryMaxRows": 500
+    }
+  },
+  "model": {
+    "provider": "openai",
+    "id": "gpt-5.6-luna"
+  },
+  "limits": {
+    "maxTurns": 50,
+    "timeoutMs": 600000
+  },
+  "results": [
+    {
+      "alertId": "9f7f5623-fb58-6c8c-db3a-094c293e791d",
+      "alertTitle": "AWS console sign-in by bob.jones from an external address",
+      "status": "completed",
+      "startedAt": "2026-12-16T17:09:22.573Z",
+      "completedAt": "2026-12-16T17:09:55.152Z",
+      "durationMs": 32579,
+      "alert": {
+        "severity": "Medium",
+        "startTimeUtc": "2026-12-15T16:39:04.635Z",
+        "endTimeUtc": "2026-12-15T16:39:04.635Z",
+        "timeGenerated": "2026-12-15T16:39:04.635Z",
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078",
+          "T1078.004"
+        ],
+        "compromisedEntity": "bob.jones",
+        "alertType": "SOC-RULE-0022-AwsConsoleLogin"
+      },
+      "summary": {
+        "tpPercent": 20,
+        "tpReason": "The alert accurately identifies a successful AWS ConsoleLogin from an external IP, but the available telemetry does not show that bob.jones's activity was malicious; MFA was satisfied and only read-only discovery calls were made.",
+        "fpPercent": 80,
+        "fpReason": "The login is consistent with an authorized MFA-backed session: bob.jones used one stable address, made no write operations, and there is no corroborating post-login activity or error pattern indicating abuse.",
+        "whatHappened": "On 2026-12-15, IAM user bob.jones (arn:aws:iam::123456789012:user/bob.jones) made four successful read-only AWS API calls from 203.0.113.50 between 16:17:24Z and 16:33:49Z, then successfully signed into the AWS console at 16:39:04Z. CloudTrail records MFA=true, a Mac browser for the console event, and no error. No further bob.jones events were present through 2026-12-16T00:00Z. Other activity in the same short dataset was by separate identities, notably mirage and backdoor-svc, and is not attributable to bob.jones.",
+        "impact": "none",
+        "keyEvidence": [
+          "AWSCloudTrail records a successful bob.jones ConsoleLogin at 2026-12-15T16:39:04.635Z from 203.0.113.50 with SessionMfaAuthenticated=true and ResponseElements.ConsoleLogin=Success.",
+          "The only five bob.jones events were ConsoleLogin plus DescribeSecurityGroups, GetBucketAcl, DescribeInstanceStatus, and GetBucketLogging; all API calls were read-only and had empty ErrorCode values.",
+          "The bob.jones session used only 203.0.113.50; no additional bob.jones events occurred from 16:39:04Z through midnight.",
+          "The other potentially harmful AWS actions observed in the 16:00\u201317:00Z window were performed by mirage or deploy-svc, not bob.jones."
+        ],
+        "researchDone": [
+          "Queried AWSCloudTrail schema and examined the alert's exact SecurityAlert record.",
+          "Reviewed all bob.jones and 203.0.113.50 CloudTrail events in the 2026-12-14 through 2026-12-17 window.",
+          "Inspected the exact five bob.jones events for timestamps, user ARN, user agent, MFA, read-only status, errors, and request parameters.",
+          "Checked all AWS CloudTrail events from the alert time through 2026-12-16T00:00Z for post-login bob.jones activity; none was found.",
+          "Aggregated the surrounding 16:00\u201317:00Z activity by identity to separate bob.jones from unrelated users and service accounts."
+        ]
+      },
+      "publication": {
+        "publisher": "local",
+        "status": "published",
+        "at": "2026-12-16T17:09:55.152Z",
+        "caseRef": "runs/#[soc-agent:9f7f5623-fb58-6c8c-db3a-094c293e791d]"
+      },
+      "turns": 5,
+      "toolCalls": {
+        "get_security_schema": 1,
+        "query_security_data": 11,
+        "web_search": 0,
+        "web_fetch": 0,
+        "submit_investigation": 1
+      },
+      "usage": {
+        "input": 526,
+        "output": 3116,
+        "cacheRead": 26051,
+        "cacheWrite": 8062,
+        "totalTokens": 37755,
+        "costUsd": 0.00638092
+      },
+      "queryOutcomes": {
+        "ok": 11,
+        "zero_rows": 0,
+        "truncated": 0,
+        "no_time_column": 0,
+        "unknown_column": 0,
+        "unknown_table": 0,
+        "wildcard_argument": 0,
+        "reserved_word": 0,
+        "syntax": 0,
+        "tool_argument": 0,
+        "refused": 0,
+        "timeout": 0,
+        "throttled": 0,
+        "other": 0
+      },
+      "schemaCoverage": {
+        "sentinel": {
+          "outcome": "off",
+          "available": 22,
+          "empty": 0,
+          "inaccessible": 0
+        }
+      }
+    }
+  ]
+}

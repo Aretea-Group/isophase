@@ -130,7 +130,8 @@ when("following a run in progress", () => {
       await Bun.write(artifactPath, artifact("running", [finishedResult]));
       await settle(1_400);
       expect(setup.captureCharFrame()).toContain("Live sweep alert");
-      expect(setup.captureCharFrame()).toContain("TP  77");
+      // The call in words, never `TP 77%` (PRD-15 D6).
+      expect(setup.captureCharFrame()).toContain("AGENT SAYS  True positive");
       expect(setup.captureCharFrame()).toContain("1 alert pending");
       expect(setup.captureCharFrame()).toContain("[1] Alert");
 
@@ -145,11 +146,12 @@ when("following a run in progress", () => {
       );
       await settle(1_400);
 
-      // verdict -> activity -> transcript -> stream
+      // Case -> Investigation, the tab to watch while a run is live (PRD-15 G1).
       setup.mockInput.pressKey("4");
       setup.mockInput.pressKey("]");
       await settle(300);
-      expect(setup.captureCharFrame()).toContain("agent start");
+      expect(setup.captureCharFrame()).toContain("INVESTIGATION");
+      expect(setup.captureCharFrame()).toContain("0 calls");
 
       // 4. A tool call lands, mid-file, exactly as appendFileSync would leave it.
       const appended = [
@@ -174,8 +176,10 @@ when("following a run in progress", () => {
       await settle(1_400);
 
       const frame = setup.captureCharFrame();
-      expect(frame).toContain("query_security_data");
+      // The step reads as a check: its source table, and what it asked.
       expect(frame).toContain("SecurityEvent");
+      expect(frame).toContain("[any time] all events");
+      expect(frame).toContain("1 call");
 
       app.stop();
     } finally {
@@ -242,14 +246,15 @@ when("following a run in progress", () => {
       );
       await settle(1_600);
       const tailing = setup.captureCharFrame();
-      expect(tailing).toContain("query_security_data");
-      expect(tailing).toContain("OfficeActivity");
+      // The Case tab's progress line, on one line: steps so far and what the latest one asked.
+      expect(tailing).toContain("INVESTIGATING · 1 step · latest: [any time] all events");
 
-      // Activity follows the same transcript, on the same selection.
+      // Investigation follows the same transcript, on the same selection.
       setup.mockInput.pressKey("4");
       setup.mockInput.pressKey("]");
       await settle(300);
-      expect(setup.captureCharFrame()).toContain("query_security_data");
+      expect(setup.captureCharFrame()).toContain("OfficeActivity");
+      expect(setup.captureCharFrame()).toContain("running");
 
       // When it finishes, the pending row becomes the result in place — same alert, same row.
       await Bun.write(
@@ -279,7 +284,7 @@ when("following a run in progress", () => {
       setup.mockInput.pressKey("[");
       await settle(300);
       const finished = setup.captureCharFrame();
-      expect(finished).toContain("TP  88");
+      expect(finished).toContain("AGENT SAYS  True positive");
       expect(finished).not.toContain("INVESTIGATING");
 
       app.stop();

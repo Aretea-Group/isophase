@@ -31,7 +31,9 @@ export type Tone =
   | "accent"
   | "brand-primary"
   | "brand-secondary"
-  | "selected";
+  | "selected"
+  /** The selected row of a reading pane (PRD-15 D2): a faint band, not the list's bar. */
+  | "band";
 
 export interface Span {
   text: string;
@@ -58,30 +60,6 @@ export function linesText(lines: Line[]): string {
   return lines.map(lineText).join("\n");
 }
 
-/** The band word doubles as its own tone; `unknown` has nothing to say. */
-export function bandTone(band: VerdictBand): Tone {
-  return band === "unknown" ? "dim" : band;
-}
-
-/**
- * Impact, short enough for a list row.
- *
- * `confirmed-compromise` is twenty characters and was being clipped to `confirmed-comp` by the
- * select widget, which has no ellipsis of its own — so the most serious value on the screen was
- * the one that looked like a rendering fault.
- */
-export function shortImpact(impact: string | undefined): string | undefined {
-  if (impact === undefined) return undefined;
-  return impact === "confirmed-compromise" ? "compromise" : impact;
-}
-
-/**
- * Impact borrows the verdict palette rather than introducing a second one.
- *
- * `confirmed-compromise` is the only impact that should read as loudly as a true positive, and
- * `contained` sits where an inconclusive verdict does. `none` and `unknown` stay quiet — a true
- * positive that achieved nothing is precisely the case an analyst should not be alarmed by.
- */
 /**
  * The rule's severity.
  *
@@ -102,12 +80,6 @@ export function severityTone(severity: Severity): Tone | undefined {
     default:
       return undefined;
   }
-}
-
-export function impactTone(impact: string | undefined): Tone {
-  if (impact === "confirmed-compromise") return "true-positive";
-  if (impact === "contained") return "inconclusive";
-  return "dim";
 }
 
 export function duration(ms: number | undefined): string {
@@ -151,53 +123,6 @@ export function truncate(text: string, width: number): string {
 export function pad(text: string, width: number): string {
   const clipped = truncate(text, width);
   return clipped + " ".repeat(Math.max(0, width - clipped.length));
-}
-
-/**
- * The TP/FP bar.
- *
- * PRD-3 §9.8: colour never carries the meaning on its own, so the band is also reported as a word
- * by `verdictBand` and the bar itself is readable in monochrome.
- */
-export function tpBar(tpPercent: number | undefined, width: number): string {
-  if (tpPercent === undefined || width <= 0) return "";
-  const filled = Math.round((Math.min(100, Math.max(0, tpPercent)) / 100) * width);
-  return "█".repeat(filled) + "░".repeat(Math.max(0, width - filled));
-}
-
-export type VerdictBand = "true-positive" | "false-positive" | "inconclusive" | "unknown";
-
-/**
- * Which way a verdict leans.
- *
- * The 30-70 band matches the one `scripts/evaluate-runs.ts` scores against, so the console and the
- * evaluator describe the same run the same way (PRD-3 §9.8).
- */
-export function verdictBand(tpPercent: number | undefined): VerdictBand {
-  if (tpPercent === undefined) return "unknown";
-  if (tpPercent >= 30 && tpPercent <= 70) return "inconclusive";
-  return tpPercent > 70 ? "true-positive" : "false-positive";
-}
-
-/**
- * The band as a word.
- *
- * Computed since PRD-3 and rendered nowhere until now, which left `TP 45%` for the analyst to
- * interpret. `inconclusive` is a conclusion — the agent reporting that the evidence did not
- * separate the two readings — and reading it off a percentage is work the console should not
- * be handing back.
- */
-export function bandLabel(band: VerdictBand): string {
-  switch (band) {
-    case "true-positive":
-      return "TRUE POSITIVE";
-    case "false-positive":
-      return "FALSE POSITIVE";
-    case "inconclusive":
-      return "INCONCLUSIVE";
-    default:
-      return "UNSCORED";
-  }
 }
 
 /**

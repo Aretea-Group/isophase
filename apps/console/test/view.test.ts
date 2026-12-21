@@ -1,24 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
+import { BANDS } from "../../../packages/contracts/src/assessment.ts";
+import { bandOk, type Verdict } from "../../../scripts/evaluate/scoring.ts";
 import type { RunArtifact, RunResult } from "../src/data/runs.ts";
 import { readRun } from "../src/data/runs.ts";
 import { indexTrace, type TraceIndex } from "../src/data/trace-index.ts";
 import { env } from "../src/env.ts";
-import { callArgsText, verdictBody } from "../src/ui/panes/main.ts";
-import { leadingTable, toActivityView } from "../src/view/activity.ts";
+import { callArgsText } from "../src/ui/panes/main.ts";
+import { leadingTable } from "../src/view/activity.ts";
 import { alertFactsFromResult, enrichWithAlertJson } from "../src/view/alert.ts";
+import { caseLines, toCaseView } from "../src/view/case.ts";
 import { toConfigRows } from "../src/view/config.ts";
-import { duration, severityOf, tokens, tpBar, truncate, verdictBand } from "../src/view/format.ts";
+import { duration, linesText, severityOf, tokens, truncate } from "../src/view/format.ts";
 import { lineText } from "../src/view/format.ts";
+import { stepActivityRow, toInvestigationView } from "../src/view/investigation.ts";
 import {
   classifyRun,
   pendingResults,
   resultsWithPending,
   runLabel,
-  toResultRow,
+  toRunRow,
 } from "../src/view/run-list.ts";
-import { toVerdictView } from "../src/view/verdict.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 
@@ -35,21 +38,47 @@ describe("format", () => {
     expect(truncate("Multiple failed logon attempts", 12)).toBe("Multiple fa…");
     expect(truncate("short", 12)).toBe("short");
   });
+});
 
-  test("the TP bar fills proportionally and fits its width", () => {
-    expect(tpBar(50, 10)).toBe("█████░░░░░");
-    expect(tpBar(94, 10)).toHaveLength(10);
-    expect(tpBar(undefined, 10)).toBe("");
-  });
-
-  test("the inconclusive band matches the one evaluate-runs scores against", () => {
-    expect(verdictBand(94)).toBe("true-positive");
-    expect(verdictBand(15)).toBe("false-positive");
-    expect(verdictBand(50)).toBe("inconclusive");
-    expect(verdictBand(70)).toBe("inconclusive");
-    expect(verdictBand(71)).toBe("true-positive");
-    expect(verdictBand(undefined)).toBe("unknown");
-  });
+/**
+ * PRD-15 AC7 — one band definition (D13).
+ *
+ * The console's own 30–70 band disagreed with `evaluate`'s 41–59 until PRD-15. The console now
+ * reads its call from `assessmentOf`, and `evaluate` scores with `bandOk`; both take their bounds
+ * from `@soc/contracts`. Asserted through what each actually produces for a run.
+ */
+describe("PRD-15 AC7 — Given runs at 35, 40, 41, 59 and 60%, When the console and evaluate classify them, Then both give the same band for each", () => {
+  const consoleBand = {
+    malicious: "true-positive",
+    benign: "false-positive",
+    absence: "false-positive",
+    undetermined: "inconclusive",
+  } as const;
+  for (const [tp, expected] of [
+    [35, "false-positive"],
+    [40, "false-positive"],
+    [41, "inconclusive"],
+    [59, "inconclusive"],
+    [60, "true-positive"],
+  ] as const) {
+    test(`${tp}% is ${expected} in both`, () => {
+      const row = toRunRow({
+        run: run({
+          status: "completed",
+          results: [
+            { alertId: "a", status: "completed", summary: { tpPercent: tp, fpPercent: 100 - tp } },
+          ],
+        }),
+        now: Date.now(),
+      });
+      const shown = row.assessment === undefined ? undefined : consoleBand[row.assessment.lean];
+      const scored = (["true-positive", "false-positive", "inconclusive"] as Verdict[]).filter(
+        (verdict) => bandOk(verdict, tp, BANDS),
+      );
+      expect(shown).toBe(expected);
+      expect(scored).toEqual([expected]);
+    });
+  }
 });
 
 /**
@@ -262,12 +291,6 @@ describe("classifyRun", () => {
       "completed",
     );
   });
-
-  test("a run-level status is never read as a result-level one", () => {
-    // `interrupted` describes a sweep and has no meaning for a single alert.
-    const row = toResultRow({ alertId: "a", alertTitle: "t", status: "interrupted" } as RunResult);
-    expect(row.failed).toBe(false);
-  });
 });
 
 describe("alerts a sweep has not finished", () => {
@@ -298,14 +321,6 @@ describe("alerts a sweep has not finished", () => {
     }
   });
 
-  test("a pending row reads as live work, not as a passed investigation", () => {
-    const row = toResultRow({ alertId: "alert-2", alertTitle: "Second alert", status: "running" });
-    expect(row.pending).toBe(true);
-    expect(row.failed).toBe(false);
-    expect(row.glyph).toBe("●");
-    expect(row.detail).toBe("investigating");
-  });
-
   test("a run is named by the alert it is investigating, not by what has finished", () => {
     // The symptom this fixes: a single-alert run has no result for its whole lifetime.
     expect(
@@ -326,62 +341,77 @@ describe("alerts a sweep has not finished", () => {
   });
 });
 
-describe("toVerdictView", () => {
-  test("renders the current shape and reports nothing missing", async () => {
+describe("the Case tab on older artifacts (PRD-15 D3 fallbacks)", () => {
+  test("a current-shape run shows its call in words, its reasons and its evidence", async () => {
     const artifact = await readRun(
       join(FIXTURES, "runs/01a0194c-b7c1-7000-8a3b-fe9d2b647919.json"),
     );
     if ("issue" in artifact) throw new Error("fixture unreadable");
-    const view = toVerdictView(artifact.results[0]!);
-
-    expect(view.failed).toBe(false);
-    expect(view.tpPercent).toBe(99);
-    expect(view.impact).toBe("confirmed-compromise");
-    expect(view.absent).toHaveLength(0);
-    expect(view.blocks.map((b) => b.heading)).toContain("What happened");
-  });
-
-  test("names what a legacy artifact never recorded", async () => {
-    const artifact = await readRun(
-      join(FIXTURES, "runs/01a01916-dfe1-7000-956c-dd5b47423a90.json"),
+    const result = artifact.results[0]!;
+    const text = linesText(
+      caseLines(toCaseView({ result, live: false, width: 68, expanded: new Set() }), -1, 68),
     );
-    if ("issue" in artifact) throw new Error("fixture unreadable");
-    const view = toVerdictView(artifact.results[0]!);
-
-    // Absent, not empty — "never recorded" is a different claim from "recorded nothing".
-    expect(view.absent).toContain("impact");
-    expect(view.absent).toContain("researchDone");
-    expect(view.blocks.some((b) => b.heading.startsWith("Next action"))).toBe(true);
+    expect(text).toContain("AGENT SAYS  True positive");
+    expect(text).toContain("WHY ");
+    expect(text).toContain("FOUND");
+    // No likelihood and no impact anywhere on the tab (D6).
+    expect(text).not.toMatch(/\d+%/);
+    expect(text).not.toContain("confirmed-compromise");
   });
 
-  test("shows the error in place of a summary when an investigation failed", async () => {
+  test("a failed investigation says so in place of a call", async () => {
     const artifact = await readRun(join(FIXTURES, "runs/failed-run.json"));
     if ("issue" in artifact) throw new Error("fixture unreadable");
-    const view = toVerdictView(artifact.results[0]!);
-
-    expect(view.failed).toBe(true);
-    expect(view.error?.name).toBe("InvestigationStepLimitError");
-    expect(view.blocks).toHaveLength(0);
+    const text = linesText(
+      caseLines(
+        toCaseView({ result: artifact.results[0]!, live: false, width: 68, expanded: new Set() }),
+        -1,
+        68,
+      ),
+    );
+    expect(text).toContain("FAILED — InvestigationStepLimitError");
   });
 });
 
-describe("toActivityView", () => {
-  test("summarises tables, web use and errors without opening a call", async () => {
+const traceWith = (args: unknown): TraceIndex => ({
+  path: "trace.jsonl",
+  runId: "run",
+  alertId: "alert",
+  startedAt: "2026-08-19T09:00:00.000Z",
+  complete: false,
+  turns: [],
+  toolCalls: [
+    {
+      seq: 1,
+      turn: 1,
+      at: "2026-08-19T09:00:01.000Z",
+      toolCallId: "call-1",
+      toolName: "query_security_data",
+      args,
+    },
+  ],
+  totals: { totalTokens: 0, cost: 0 },
+  nextOffset: 0,
+  unparsed: 0,
+});
+describe("the Investigation tab (PRD-15 D4)", () => {
+  test("one step per call, each on two lines, and one footer line", async () => {
     const index = await indexTrace(
       join(
         FIXTURES,
         "traces/01a0194a-90fd-7000-b417-5eea46721c99-cc6430ca-0fc5-b704-c048-1d5f3d8a2524.jsonl",
       ),
     );
-    const view = toActivityView(index, "kql");
-
-    expect(view.turnCount).toBe(4);
-    expect(view.callCount).toBe(11);
-    expect(view.errors).toBe(0);
-    expect(view.tables.map((t) => t.name)).toContain("SecurityEvent");
-    expect(view.searches).toHaveLength(0);
-    expect(view.fetches).toHaveLength(0);
-    expect(view.rows.filter((r) => r.kind === "turn")).toHaveLength(4);
+    const view = toInvestigationView({
+      index,
+      width: 70,
+      selected: 0,
+      cited: new Set(),
+      submitted: true,
+    });
+    expect(view.steps).toHaveLength(11);
+    expect(view.lines.map(lineText).filter((line) => line.includes("turns ·"))).toHaveLength(1);
+    expect(linesText(view.lines)).toContain("submitted — True positive");
   });
 
   test("reads the table a query opens with", () => {
@@ -390,71 +420,36 @@ describe("toActivityView", () => {
     expect(leadingTable("| where x")).toBeUndefined();
   });
 
-  test("extracts tables only for recorded KQL and otherwise bounds raw query text", () => {
-    const index: TraceIndex = {
-      path: "trace.jsonl",
-      runId: "run",
-      alertId: "alert",
-      startedAt: "2026-08-19T09:00:00.000Z",
-      complete: false,
-      turns: [],
-      toolCalls: [
-        {
-          seq: 1,
-          turn: 1,
-          at: "2026-08-19T09:00:01.000Z",
-          toolCallId: "call-1",
-          toolName: "query_security_data",
-          args: { query: "SecurityEvent\n| take 1" },
-        },
-      ],
-      totals: { totalTokens: 0, cost: 0 },
-      nextOffset: 0,
-      unparsed: 0,
-    };
-
-    const kql = toActivityView(index, "kql");
-    expect(kql.tables).toEqual([{ name: "SecurityEvent", count: 1 }]);
-    expect(kql.rows.find((row) => row.kind === "call")?.summary).toBe("SecurityEvent");
-
-    const fixtureql = toActivityView(index, "fixtureql");
-    expect(fixtureql.tables).toEqual([]);
-    expect(fixtureql.rows.find((row) => row.kind === "call")?.summary).toBe(
-      "SecurityEvent | take 1",
-    );
+  test("digests KQL, and shows another language's query as its raw text", () => {
+    const index = traceWith({ query: "SecurityEvent\n| take 1" });
+    const kql = toInvestigationView({
+      index,
+      width: 70,
+      selected: 0,
+      cited: new Set(),
+      submitted: false,
+    });
+    expect(linesText(kql.lines)).toContain("SecurityEvent");
+    expect(linesText(kql.lines)).toContain("[any time] all events");
+    const fixtureql = toInvestigationView({
+      index,
+      width: 70,
+      selected: 0,
+      cited: new Set(),
+      submitted: false,
+      isKql: () => false,
+    });
+    expect(linesText(fixtureql.lines)).toContain("SecurityEvent | take 1");
+    expect(linesText(fixtureql.lines)).not.toContain("[any time]");
   });
 
   test("renders missing trace arguments as empty text", () => {
-    const index: TraceIndex = {
-      path: "trace.jsonl",
-      runId: "run",
-      alertId: "alert",
-      startedAt: "2026-08-19T09:00:00.000Z",
-      complete: false,
-      turns: [],
-      toolCalls: [
-        {
-          seq: 1,
-          turn: 1,
-          at: "2026-08-19T09:00:01.000Z",
-          toolCallId: "call-1",
-          toolName: "query_security_data",
-          args: undefined,
-        },
-      ],
-      totals: { totalTokens: 0, cost: 0 },
-      nextOffset: 0,
-      unparsed: 0,
-    };
-    const row = toActivityView(index).rows.find((candidate) => candidate.kind === "call");
-
-    expect(row).toBeDefined();
-    if (row === undefined) throw new Error("call row missing");
-    expect(callArgsText(row)).toBe("");
+    const call = traceWith(undefined).toolCalls[0]!;
+    expect(callArgsText(stepActivityRow(call))).toBe("");
   });
 });
 
-describe("verdict pane order", () => {
+describe("Case order", () => {
   const result: RunResult = {
     alertId: "d52663c4",
     alertTitle: "Known malicious domain resolved",
@@ -482,28 +477,28 @@ describe("verdict pane order", () => {
     },
   };
 
-  test("leads with the classification, then the entities it is about", () => {
+  test("alert, entities, the call, then the case for it and against it, then evidence and steps", () => {
     const facts = enrichWithAlertJson(alertFactsFromResult(result), {
       properties: { entities: [{ type: "ip", address: "17.81.146.1" }] },
     });
-    const lines = verdictBody(result, facts, 90).map(lineText);
-
+    const lines = caseLines(
+      toCaseView({ result, facts, live: false, width: 68, expanded: new Set() }),
+      -1,
+      68,
+    ).map(lineText);
     const at = (needle: string): number => lines.findIndex((line) => line.includes(needle));
 
-    expect(at("TRUE POSITIVE")).toBeGreaterThan(-1);
-    // Entities sit directly under the classification row, before any prose.
-    expect(at("ENTITIES")).toBe(at("TRUE POSITIVE") + 2);
-    expect(at("WHAT HAPPENED")).toBeGreaterThan(at("ENTITIES"));
-    // The counter-argument follows the narrative, never precedes it.
-    expect(at("FOR — TRUE POSITIVE")).toBeGreaterThan(at("WHAT HAPPENED"));
-    expect(at("AGAINST — FALSE POSITIVE")).toBeGreaterThan(at("FOR — TRUE POSITIVE"));
-    expect(at("WHERE IT LOOKED")).toBeGreaterThan(at("KEY EVIDENCE"));
-  });
-
-  test("does not render impact, which lives in the alert list", () => {
-    const lines = verdictBody(result, alertFactsFromResult(result), 90).map(lineText).join("\n");
-    expect(lines).not.toContain("IMPACT");
-    // ...but the artifact still records it, so `absent` must not start claiming otherwise.
-    expect(toVerdictView(result).absent).not.toContain("impact");
+    expect(at("ALERT")).toBe(0);
+    expect(at("ENTITIES")).toBeGreaterThan(at("ASSET"));
+    expect(at("AGENT SAYS  True positive")).toBeGreaterThan(at("ENTITIES"));
+    // At 72% the leading side is the malicious one: Why is tpReason, Against is fpReason.
+    expect(lines[at("WHY")]).toContain("for");
+    expect(lines[at("AGAINST")]).toContain("against");
+    expect(at("FOUND")).toBeGreaterThan(at("AGAINST"));
+    expect(at("DID")).toBeGreaterThan(at("FOUND"));
+    expect(at("WHAT HAPPENED")).toBeGreaterThan(at("DID"));
+    // The narrative is collapsed, and nothing on the tab is a percentage or the impact.
+    expect(lines.join("\n")).not.toContain("narrative");
+    expect(lines.join("\n")).not.toMatch(/\d+%|IMPACT|unknown impact/);
   });
 });
