@@ -1,17 +1,10 @@
 import { Type, type Static } from "@earendil-works/pi-ai";
-import { BANDS, BENIGN_BASES, CITATION_MARKER } from "@soc/contracts";
+import { BANDS, BENIGN_BASES, CITATION_MARKER, ENTITY_ROLES } from "@soc/contracts";
 
 /** How a citation is written, rendered from the one marker constant (PRD-15 D11). */
 const CITE = `${CITATION_MARKER.open}q3${CITATION_MARKER.close}`;
 
 const ENTITY_KINDS = ["account", "host", "ip", "domain", "app", "file", "other"] as const;
-const ENTITY_STATES = [
-  "compromised",
-  "targeted-only",
-  "attacker-controlled",
-  "clean",
-  "unknown",
-] as const;
 const ASKERS = ["user", "asset-owner", "admin", "t2"] as const;
 
 function literals<const T extends readonly string[]>(values: T) {
@@ -149,14 +142,14 @@ export const InvestigationSummarySchema = Type.Object(
           {
             value: Type.String({ minLength: 1, maxLength: 128 }),
             kind: Type.Union(literals(ENTITY_KINDS)),
-            state: Type.Union(literals(ENTITY_STATES), {
+            role: Type.Union(literals(ENTITY_ROLES), {
               description:
-                "'attacker-controlled' marks the actor's own infrastructure and is never a compromise.",
+                "The part it played in the activity, as the logs show it: 'affected' (the activity happened on or as it), 'source' (the activity came from it), 'involved' (in it some other way), 'unknown'. A role, not a judgement: say nothing about compromise.",
             }),
           },
           { additionalProperties: false },
         ),
-        { maxItems: 8, description: "The entities the call is about, each with its state." },
+        { maxItems: 8, description: "The entities in the activity, each with the part it played." },
       ),
     ),
   },

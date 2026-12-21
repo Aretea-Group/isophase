@@ -19,12 +19,12 @@ import type { z } from "zod";
 import { InvestigationSummaryRecord } from "../apps/investigator/src/contracts/run.ts";
 import {
   BRIEF_CAPS,
-  compromisedLine,
+  affectedLine,
   defangUrls,
   findingsComment,
 } from "../apps/investigator/src/publish.ts";
 import { INCIDENT_COMMENT_MAX_CHARS } from "../packages/contracts/src/analyst.ts";
-import { assessmentOf, bandOf } from "../packages/contracts/src/assessment.ts";
+import { assessmentOf, bandOf, entityRole } from "../packages/contracts/src/assessment.ts";
 import { CITATION_GROUP, stripCitations } from "../packages/contracts/src/citations.ts";
 import { findingsMarker } from "../packages/sentinel-client/src/publisher.ts";
 
@@ -114,8 +114,8 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
   const found = summary.keyEvidence.map(text).filter((item) => item !== "");
   const did = (summary.researchDone ?? []).map(text).filter((item) => item !== "");
   const happened = text(summary.whatHappened);
-  const compromised = (summary.entities ?? [])
-    .filter((entity) => entity.state.trim().toLowerCase() === "compromised")
+  const affected = (summary.entities ?? [])
+    .filter((entity) => entityRole(entity) === "affected")
     .map((entity) => text(entity.value))
     .filter((value) => value !== "");
   const flips = (summary.wouldFlip ?? [])
@@ -125,7 +125,7 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
   const who = text(summary.openQuestion?.who ?? "");
   const sources = [
     call,
-    ...(compromised.length === 0 ? [] : [compromisedLine(compromised)]),
+    ...(affected.length === 0 ? [] : [affectedLine(affected)]),
     ...(flips.length === 0 ? [] : [`Would flip: ${flips.join("; ")}`]),
     ...(ask === "" ? [] : [who === "" ? `Still open: ${ask}` : `Still open (${who}): ${ask}`]),
     ...why,
@@ -140,12 +140,12 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
   if (marker !== findingsMarker(alertId)) fail("marker not first");
   if (callLine !== call) fail("call line missing or wrong");
   if (call.length > BRIEF_CAPS.call) fail("call line over cap");
-  // The Compromised line, when the summary has a compromised entity, sits between call and Why.
-  const rest = compromised.length === 0 ? afterCall : afterCall.slice(1);
-  if (compromised.length > 0) {
+  // The Affected line, when the summary has an affected entity, sits between call and Why.
+  const rest = affected.length === 0 ? afterCall : afterCall.slice(1);
+  if (affected.length > 0) {
     const line = afterCall[0] ?? "";
-    if (line !== compromisedLine(compromised)) fail("Compromised line missing or wrong");
-    if (line.length > BRIEF_CAPS.compromised) fail("Compromised line over cap");
+    if (line !== affectedLine(affected)) fail("Affected line missing or wrong");
+    if (line.length > BRIEF_CAPS.affected) fail("Affected line over cap");
   }
   const whyLines = rest.slice(0, why.length);
   why.forEach((source, index) => {
@@ -162,8 +162,8 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
       fail("first Found missing");
     else if (line.length > BRIEF_CAPS.firstFound) fail("first Found over cap");
   }
-  if (compromised.length === 0 && body.includes("\n\nCompromised: ")) {
-    fail("Compromised line without a compromised entity");
+  if (affected.length === 0 && body.includes("\n\nAffected: ")) {
+    fail("Affected line without an affected entity");
   }
   const closing = paragraphs.at(-1) ?? "";
   if (!closing.includes(DISCLAIMER)) fail("disclaimer missing");

@@ -31,9 +31,19 @@ export const InvestigationSummaryRecord = z.object({
     .optional(),
   /** The one fact still unknown, and who can answer it. */
   openQuestion: z.object({ ask: z.string(), who: z.string() }).optional(),
-  /** The entities the call is about, each with its state. */
+  /**
+   * The entities in the activity, each with the part it played (`entityRole`). Artifacts written
+   * before PRD-15 §12 A6 carry a verdict-like `state` instead, read through the same function.
+   */
   entities: z
-    .array(z.object({ value: z.string(), kind: z.string(), state: z.string() }))
+    .array(
+      z.object({
+        value: z.string(),
+        kind: z.string(),
+        role: z.string().optional(),
+        state: z.string().optional(),
+      }),
+    )
     .optional(),
 });
 

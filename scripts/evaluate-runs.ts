@@ -221,8 +221,7 @@ function printContract(cells: readonly Cell[]): void {
       ` · Why uncited ${ratio(c.whyUncited, c.citationsRecorded)}`,
   );
   console.info(
-    `          compromise wrong ${c.compromiseWrong} (${c.compromiseWrongRuns} draws)` +
-      ` · missed ${ratio(c.compromiseMissed, c.compromiseExpected)}` +
+    `          victims not named affected ${ratio(c.victimsMissed, c.victimsExpected)}` +
       ` · open question ${ratio(c.openQuestions, c.inconclusiveRuns)} on inconclusive`,
   );
   console.info(

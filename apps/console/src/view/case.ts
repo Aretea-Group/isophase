@@ -10,6 +10,8 @@
  */
 import {
   assessmentOf,
+  ENTITY_ROLE_ORDER,
+  entityRole,
   citationIds,
   isFailure,
   lookedAtWindows,
@@ -273,6 +275,9 @@ function alertLine2(result: RunResult, facts: AlertFacts | undefined, width: num
 interface Entity {
   value: string;
   kind: string;
+  /** The agent's role for it; absent on an entity taken from the alert, which has none. */
+  role?: string;
+  /** An artifact from before PRD-15 §12 A6, read as a role through `entityRole`. */
   state?: string;
 }
 
@@ -287,22 +292,24 @@ function entitiesOf(result: RunResult, facts: AlertFacts | undefined): Entity[] 
   return compromised === undefined ? [] : [{ value: compromised, kind: "asset" }];
 }
 
-const STATE_ORDER: Record<string, number> = { compromised: 0, "attacker-controlled": 1 };
+/** Whether the agent gave the entity a role, or it came from the alert with only a kind. */
+const hasRole = (entity: Entity): boolean =>
+  entity.role !== undefined || entity.state !== undefined;
 
+/**
+ * An entity and the part it played, in label colour — never red (§12 A6).
+ *
+ * It read "COMPROMISED" in bold red, a verdict the triage had not established and the call above it
+ * did not carry. The role is what the logs show, so it is set like a label, not like a finding.
+ */
 function entitySpans(entity: Entity): Span[] {
   const value = elide(entity.value, ENTITY_WIDTH);
-  switch (entity.state) {
-    case undefined:
-      return [{ text: `${entity.kind} `, tone: "label" }, { text: value }];
-    case "compromised":
-      return [{ text: value }, { text: " COMPROMISED", tone: "severity-high", bold: true }];
-    case "attacker-controlled":
-      return [{ text: value }, { text: " attacker-controlled", tone: "true-positive" }];
-    case "targeted-only":
-      return [{ text: value }, { text: " targeted", tone: "inconclusive" }];
-    default:
-      return [{ text: value }, { text: ` ${entity.state}`, tone: "dim" }];
-  }
+  if (!hasRole(entity)) return [{ text: `${entity.kind} `, tone: "label" }, { text: value }];
+  return [{ text: value }, { text: ` ${entityRole(entity)}`, tone: "label" }];
+}
+
+function roleRank(entity: Entity): number {
+  return hasRole(entity) ? ENTITY_ROLE_ORDER[entityRole(entity)] : ENTITY_ROLE_ORDER.unknown;
 }
 
 /** Items packed into at most `maxLines` lines; an overflow ends "+k more" (D3). */
@@ -670,9 +677,7 @@ export function toCaseView(input: CaseInput): CaseView {
   // 3 Entities.
   const entities = entitiesOf(result, facts);
   if (entities.length > 0) {
-    const ordered = entities.toSorted(
-      (a, b) => (STATE_ORDER[a.state ?? ""] ?? 2) - (STATE_ORDER[b.state ?? ""] ?? 2),
-    );
+    const ordered = entities.toSorted((a, b) => roleRank(a) - roleRank(b));
     const packed = pack(ordered.map(entitySpans), text, 3, " · ");
     rows.push({
       key: "entities",

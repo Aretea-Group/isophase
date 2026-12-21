@@ -24,14 +24,15 @@ import { EvaluatingFixtureSource, TEST_SOURCE_PROFILE, testSourceSet } from "./f
  *
  * Proven at Phase 1 against the values computed at ab2cece, the commit before the event existed:
  * `51aeaf96c5a5` (fixture), `f763a152bd38` (Sentinel) and `ea3bd1aa7e31` (submission). Phase 2
- * then moved all three by design (D7, D8, D9, D11), so the pins below are the Phase 2 condition's.
+ * then moved all three by design (D7, D8, D9, D11), and §12 A6 again (entities carry a role, from
+ * `ee19b30cc9d8` / `1b613d9e32fa` / `0aacb1480a74`), so the pins below are A6's.
  * The event goes to the trace sink only; if it leaked into a prompt or a tool schema, these would
  * move without a prompt edit.
  */
 const BASELINE = {
-  fixturePromptHash: "ee19b30cc9d8",
-  sentinelPromptHash: "1b613d9e32fa",
-  submissionHash: "0aacb1480a74",
+  fixturePromptHash: "742b703a43ee",
+  sentinelPromptHash: "d8988c29887c",
+  submissionHash: "adc1b8e6078a",
 };
 
 const SUMMARY = {

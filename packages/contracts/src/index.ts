@@ -64,9 +64,13 @@ export {
   BANDS,
   bandOf,
   BENIGN_BASES,
+  ENTITY_ROLE_ORDER,
+  ENTITY_ROLES,
+  entityRole,
   type Assessment,
   type Band,
   type BenignBasis,
+  type EntityRole,
   type Lean,
 } from "./assessment.ts";
 export {

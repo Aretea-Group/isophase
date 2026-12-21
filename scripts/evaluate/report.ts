@@ -5,7 +5,7 @@ import type {
   InvestigationRun,
 } from "../../apps/investigator/src/contracts/run.ts";
 import type { Scenario } from "../../apps/mock-sentinel/src/scenarios/scenarios.ts";
-import { assessmentOf, bandOf } from "../../packages/contracts/src/assessment.ts";
+import { assessmentOf, bandOf, entityRole } from "../../packages/contracts/src/assessment.ts";
 import { citationIds } from "../../packages/contracts/src/citations.ts";
 import { tablesRead } from "../../packages/contracts/src/kql-text.ts";
 import { type Condition, conditionOf, submissionShapes } from "./condition.ts";
@@ -68,11 +68,12 @@ export interface DrawContract {
   tableMatched: number;
   /** The leading reason resolves no citation. Only meaningful when `citationsRecorded`. */
   whyUncited: boolean;
-  /** `compromised` entities in no scenario's list (D14). */
-  compromiseWrong: number;
-  /** This scenario's listed victims the run did not mark `compromised`. */
-  compromiseMissed: number;
-  compromiseExpected: number;
+  /**
+   * This scenario's listed victims the run did not name as `affected` (D14, as PRD-15 §12 A6
+   * amends it). There is no "wrong" counterpart: a role makes no claim of compromise to be wrong.
+   */
+  victimsMissed: number;
+  victimsExpected: number;
   openQuestion: boolean;
   /** At or below the false-positive bound: the basis, or `none`. Absent above it. */
   benignBasis?: string;
@@ -86,15 +87,13 @@ export interface DrawContract {
 /**
  * The D14 figures for one completed result, or `undefined` when it records none of the contract.
  *
- * `union` is every scenario's `compromisedEntities`, lower-cased: a run that marks another
- * scenario's victim compromised has not invented a compromise, it has met the shared estate.
- * `attacker-controlled` entities count toward neither wrong nor missed, and matching is on the
- * full value, case-insensitively.
+ * A victim is named when an `affected` entity matches it on the full value, case-insensitively;
+ * an artifact from before §12 A6 is read through `entityRole`, so its `compromised` and
+ * `targeted-only` entities count as affected.
  */
 export function contractOf(
   result: InvestigationResult,
   scenario: Scenario,
-  union: ReadonlySet<string>,
 ): DrawContract | undefined {
   const summary = result.summary;
   if (summary === undefined) return undefined;
@@ -142,9 +141,9 @@ export function contractOf(
         ? `${summary.tpReason}\n${summary.fpReason}`
         : summary.fpReason;
 
-  const marked = new Set(
+  const named = new Set(
     (summary.entities ?? [])
-      .filter((entity) => entity.state.trim().toLowerCase() === "compromised")
+      .filter((entity) => entityRole(entity) === "affected")
       .map((entity) => entity.value.trim().toLowerCase()),
   );
   const expected = (scenario.compromisedEntities ?? []).map((value) => value.toLowerCase());
@@ -160,9 +159,8 @@ export function contractOf(
     tableChecked,
     tableMatched,
     whyUncited: resolvedIn(why).length === 0,
-    compromiseWrong: [...marked].filter((value) => !union.has(value)).length,
-    compromiseMissed: expected.filter((value) => !marked.has(value)).length,
-    compromiseExpected: expected.length,
+    victimsMissed: expected.filter((value) => !named.has(value)).length,
+    victimsExpected: expected.length,
     openQuestion: summary.openQuestion !== undefined,
     ...(bandOf(summary.tpPercent) === "false-positive"
       ? { benignBasis: summary.benignBasis ?? "none" }
@@ -210,11 +208,8 @@ export interface ContractSummary {
   tableChecked: number;
   tableMatched: number;
   whyUncited: number;
-  compromiseWrong: number;
-  /** Draws with at least one wrong compromise. */
-  compromiseWrongRuns: number;
-  compromiseMissed: number;
-  compromiseExpected: number;
+  victimsMissed: number;
+  victimsExpected: number;
   /** Contract draws on inconclusive scenarios, and how many of them asked an open question. */
   inconclusiveRuns: number;
   openQuestions: number;
@@ -240,10 +235,8 @@ export function contractSummary(cells: readonly Cell[]): ContractSummary {
     tableChecked: 0,
     tableMatched: 0,
     whyUncited: 0,
-    compromiseWrong: 0,
-    compromiseWrongRuns: 0,
-    compromiseMissed: 0,
-    compromiseExpected: 0,
+    victimsMissed: 0,
+    victimsExpected: 0,
     inconclusiveRuns: 0,
     openQuestions: 0,
     benignBasis: { "true-positive": {}, "false-positive": {}, inconclusive: {} },
@@ -273,10 +266,8 @@ export function contractSummary(cells: readonly Cell[]): ContractSummary {
         sum.tableMatched += contract.tableMatched;
         if (contract.whyUncited) sum.whyUncited += 1;
       }
-      sum.compromiseWrong += contract.compromiseWrong;
-      if (contract.compromiseWrong > 0) sum.compromiseWrongRuns += 1;
-      sum.compromiseMissed += contract.compromiseMissed;
-      sum.compromiseExpected += contract.compromiseExpected;
+      sum.victimsMissed += contract.victimsMissed;
+      sum.victimsExpected += contract.victimsExpected;
       if (cell.verdict === "inconclusive") {
         sum.inconclusiveRuns += 1;
         if (contract.openQuestion) sum.openQuestions += 1;
@@ -405,11 +396,6 @@ export interface BuiltReport {
 export function buildReport(input: BuildInput): BuiltReport {
   const { runs, scenarios, baseRate } = input;
   const byAlert = new Map(scenarios.map((scenario) => [scenario.startingAlertId, scenario]));
-  const union = new Set(
-    scenarios.flatMap((scenario) =>
-      (scenario.compromisedEntities ?? []).map((value) => value.toLowerCase()),
-    ),
-  );
   const buckets: Buckets = { noGroundTruth: 0, noSummary: 0, failed: 0, scored: 0 };
   const unjoined = new Set<string>();
 
@@ -447,8 +433,7 @@ export function buildReport(input: BuildInput): BuiltReport {
         continue;
       }
 
-      const contract =
-        result.status === "completed" ? contractOf(result, scenario, union) : undefined;
+      const contract = result.status === "completed" ? contractOf(result, scenario) : undefined;
       const rejections = input.submitRejections?.get(`${run.runId}::${result.alertId}`);
       const draw: Draw = {
         conditionId: condition.id,

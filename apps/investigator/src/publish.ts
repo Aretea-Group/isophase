@@ -2,6 +2,8 @@ import {
   ALERT_COMMENT_MAX_CHARS,
   alertDayOf,
   assessmentOf,
+  ENTITY_ROLE_ORDER,
+  entityRole,
   bandOf,
   checkCounts,
   INCIDENT_COMMENT_MAX_CHARS,
@@ -44,12 +46,15 @@ export interface CommentParts {
   /** `Agent's assessment: <D9 label, lower case>`. Never dropped. */
   call: string;
   /**
-   * Every entity the agent named, in the Case order: compromised, then attacker-controlled, then
-   * the rest (D3). The brief form keeps only the compromised ones, as the Compromised line.
+   * Every entity the agent named, by role: affected, then source, then the rest (§12 A6). The brief
+   * form keeps only the affected ones, as the Affected line.
    */
-  entities: { value: string; state: string }[];
-  /** The `compromised` entities' values only. Never the alert's own `compromisedEntity` (D12). */
-  compromised: string[];
+  entities: { value: string; role: string }[];
+  /**
+   * The `affected` entities' values only — what the activity happened on, never a claim that it
+   * was compromised. Never the alert's own `compromisedEntity` (D12).
+   */
+  affected: string[];
   /**
    * Looked at's lines, from the result (D17's untraced rules, §12 A3): the cited queries' windows
    * led by `cited only: `, then the check counts. Full form only.
@@ -89,16 +94,13 @@ export const BRIEF_CAPS = {
   why: 300,
   /** Each side at 41–59; the two together are the Why. */
   whySide: 140,
-  /** The Compromised line, label and "+k more" included. */
-  compromised: 120,
-  /** Each value on the Compromised line, shortened in the middle. */
-  compromisedValue: 48,
+  /** The Affected line, label and "+k more" included. */
+  affected: 120,
+  /** Each value on the Affected line, shortened in the middle. */
+  affectedValue: 48,
   firstFound: 280,
   closing: 70,
 } as const;
-
-/** The Case tab's entity order (D3): compromised, then attacker-controlled, then the rest. */
-const STATE_ORDER: Record<string, number> = { compromised: 0, "attacker-controlled": 1 };
 
 /**
  * The comment's parts, from the summary and — for Looked at — the result around it (PRD-15 D12).
@@ -122,18 +124,16 @@ export function commentParts(record: SummaryRecord, facts: CommentFacts = {}): C
         : { why: [`Why: ${fp}`], against: `Against: ${tp}` };
   const happened = flat(summary.whatHappened);
   const entities = (summary.entities ?? [])
-    .map((entity) => ({ value: flat(entity.value), state: entity.state.trim().toLowerCase() }))
+    .map((entity) => ({ value: flat(entity.value), role: entityRole(entity) }))
     .filter((entity) => entity.value !== "")
-    // Stable, so each state keeps the agent's own order.
-    .toSorted((a, b) => (STATE_ORDER[a.state] ?? 2) - (STATE_ORDER[b.state] ?? 2));
+    // Stable, so each role keeps the agent's own order.
+    .toSorted((a, b) => ENTITY_ROLE_ORDER[a.role] - ENTITY_ROLE_ORDER[b.role]);
   const ask = flat(summary.openQuestion?.ask ?? "");
   const who = flat(summary.openQuestion?.who ?? "");
   return {
     call: `Agent's assessment: ${assessment.label.toLowerCase()}`,
     entities,
-    compromised: entities
-      .filter((entity) => entity.state === "compromised")
-      .map((entity) => entity.value),
+    affected: entities.filter((entity) => entity.role === "affected").map((entity) => entity.value),
     lookedAt: lookedAtLines(facts),
     why: reasons.why,
     against: reasons.against,
@@ -173,7 +173,7 @@ export function renderFindings(record: SummaryRecord, facts: CommentFacts = {}):
     parts.call,
     ...list(
       "Entities:",
-      parts.entities.map((entity) => `${entity.value} (${stateWord(entity.state)})`),
+      parts.entities.map((entity) => `${entity.value} (${entity.role})`),
     ),
     ...list("Looked at:", parts.lookedAt),
     ...parts.why,
@@ -191,11 +191,6 @@ export function renderFindings(record: SummaryRecord, facts: CommentFacts = {}):
 /** A labelled list as one paragraph of `- ` item lines, or nothing when it is empty. */
 function list(label: string, items: readonly string[]): string[] {
   return items.length === 0 ? [] : [[label, ...items.map((item) => `- ${item}`)].join("\n")];
-}
-
-/** The Case tab's word for a state: `targeted-only` reads `targeted` (D3). */
-function stateWord(state: string): string {
-  return state === "targeted-only" ? "targeted" : state;
 }
 
 /**
@@ -286,7 +281,7 @@ export function findingsComment(
  * The finding within a character budget — the brief form, for Defender's 1,000 (PRD-15 D12).
  *
  * The Case order, as paragraphs separated by blank lines and nothing else: Found items are
- * paragraphs of their own, never `- ` lines. The call, the Compromised line, the Why, the first
+ * paragraphs of their own, never `- ` lines. The call, the Affected line, the Why, the first
  * Found item and the closing are never dropped, each capped (`BRIEF_CAPS`); everything else is kept
  * whole or dropped whole, from the bottom up in D12's order — the narrative, then Did, then the
  * Found items after the first (last first), then Against, then Would flip, then the open question —
@@ -312,7 +307,7 @@ export function renderBrief(
   const against = 2 + restFound.length;
   const slots: { text: string; drop?: number }[] = [
     { text: capText(parts.call, BRIEF_CAPS.call) },
-    ...(parts.compromised.length === 0 ? [] : [{ text: compromisedLine(parts.compromised) }]),
+    ...(parts.affected.length === 0 ? [] : [{ text: affectedLine(parts.affected) }]),
     ...why.map((text) => ({ text })),
     ...(parts.against === undefined ? [] : [{ text: parts.against, drop: against }]),
     ...(parts.wouldFlip.length === 0
@@ -342,19 +337,19 @@ export function renderBrief(
 }
 
 /**
- * `Compromised: <v1> · <v2> · +k more`, at most 120 characters (PRD-15 D12).
+ * `Affected: <v1> · <v2> · +k more`, at most 120 characters (PRD-15 D12, as §12 A6 renames it).
  *
  * Each value is shortened in the middle to 48 characters first: an entity value may be 128
- * characters with no word boundary, so the sentence-or-word cap alone would leave `Compromised: …`.
+ * characters with no word boundary, so the sentence-or-word cap alone would leave `Affected: …`.
  * Values are kept in order while the line, its "+k more" included, still fits.
  */
-export function compromisedLine(values: readonly string[]): string {
-  const label = "Compromised: ";
-  const shown = values.map((value) => middleElide(value, BRIEF_CAPS.compromisedValue));
+export function affectedLine(values: readonly string[]): string {
+  const label = "Affected: ";
+  const shown = values.map((value) => middleElide(value, BRIEF_CAPS.affectedValue));
   for (let count = shown.length; count > 0; count -= 1) {
     const more = shown.length - count;
     const line = `${label}${[...shown.slice(0, count), ...(more > 0 ? [`+${more} more`] : [])].join(" · ")}`;
-    if (line.length <= BRIEF_CAPS.compromised) return line;
+    if (line.length <= BRIEF_CAPS.affected) return line;
   }
   return `${label}+${shown.length} more`;
 }

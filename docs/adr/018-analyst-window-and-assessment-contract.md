@@ -136,3 +136,11 @@ missing fields. `main` shows it too. The Investigation tab now reads such a step
 - The harm check does not measure this, because a rejection that is corrected costs nothing it
   scores. A later change that loosens the display-only caps, and clamps in the view instead, is
   the obvious next step, and needs its own measurement.
+
+## Amendment — entities carry a role (2026-12-21)
+
+PRD-15 §12 A6 replaces the entity `state` (`compromised`, `targeted-only`, `attacker-controlled`,
+`clean`, `unknown`) with a `role` (`affected`, `source`, `involved`, `unknown`), defined once in
+`@soc/contracts`. A first-line triage reports what part an entity played in the logs, not whether
+it was compromised; the published comment's Compromised line becomes an Affected line. Older
+artifacts are read through `entityRole`, so none becomes unreadable.

@@ -353,9 +353,10 @@ describe("AC12 — provenance and the condition key", () => {
 
     // PRD-15 Phase 2 moved it from `f763a152bd38` / `9b3097c77036`: the D7 and D9 wording, the
     // required `purpose`, the citation marker and the new submit fields, in its one hash move.
-    expect(computePromptHash(sentinel)).toBe("1b613d9e32fa");
+    // §12 A6 moved both, from `1b613d9e32fa` and `a5830b7f6451`: entities carry a role, not a verdict.
+    expect(computePromptHash(sentinel)).toBe("d8988c29887c");
     expect(
       computePromptHash({ primaryId: "sentinel", sources: new Map([["sentinel", sentinel]]) }),
-    ).toBe("a5830b7f6451");
+    ).toBe("8774b5a3bbb9");
   });
 });

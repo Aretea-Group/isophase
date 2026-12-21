@@ -82,3 +82,45 @@ export function assessmentOf(tpPercent: number, benignBasis?: string): Assessmen
       return { label: "False positive", short: "FP", lean: "benign" };
   }
 }
+
+/**
+ * The part an entity played in the alert's activity — what a first-line triage can read in the logs
+ * (PRD-15 §12 A6).
+ *
+ * The labels were verdicts: `compromised`, `targeted-only`, `attacker-controlled`, `clean`. A triage
+ * of a dozen queries does not establish compromise, and the label outran the call it sat under —
+ * "COMPROMISED" in red on a run at 60%, and a Compromised line in the Defender comment where nobody
+ * sees the percentage. A role says only what the logs show:
+ *
+ * - `affected` — the account, host or resource the activity happened on or acted as;
+ * - `source` — where the activity came from: the address, domain, account or app behind it;
+ * - `involved` — in the activity some other way, e.g. a resource it touched;
+ * - `unknown` — named, but its part is not established.
+ */
+export const ENTITY_ROLES = ["affected", "source", "involved", "unknown"] as const;
+export type EntityRole = (typeof ENTITY_ROLES)[number];
+
+/** Read order: what was acted on, then where it came from, then the rest. */
+export const ENTITY_ROLE_ORDER: Readonly<Record<EntityRole, number>> = {
+  affected: 0,
+  source: 1,
+  involved: 2,
+  unknown: 3,
+};
+
+/** Artifacts written before A6 carry `state`; each old label reads as the role it implied. */
+const LEGACY_STATE_ROLE: Readonly<Record<string, EntityRole>> = {
+  compromised: "affected",
+  "targeted-only": "affected",
+  "attacker-controlled": "source",
+  clean: "involved",
+  unknown: "unknown",
+};
+
+/** An entity's role, from `role` or, on an older artifact, its `state`. Never a verdict. */
+export function entityRole(entity: { role?: string; state?: string }): EntityRole {
+  const raw = (entity.role ?? entity.state ?? "").trim().toLowerCase();
+  return (ENTITY_ROLES as readonly string[]).includes(raw)
+    ? (raw as EntityRole)
+    : (LEGACY_STATE_ROLE[raw] ?? "unknown");
+}

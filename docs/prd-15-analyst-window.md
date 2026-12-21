@@ -1359,3 +1359,15 @@ inconclusive draws asked an open question.
   the KQL, and `tablesRead` read no table from a parenthesised `union (T | …), (…)` leg. Both are
   fixed; re-measured, the second pilot reads 47%, not 35%, so the revision, not the fix, cleared
   the gate.
+- **A6 — 2026-12-21 — entities carry a role, not a verdict.** From the live test: "Can we really say
+  this as a level 1 agent?" Asked, the maintainer chose roles. A triage of a dozen queries does not
+  establish compromise, and the label outran the call it sat under: "COMPROMISED" in red on a run
+  at 60%, and a Compromised line in the Defender comment, where nobody sees the percentage. D8's
+  `entities[].state` becomes `entities[].role`: `affected` (the activity happened on or as it),
+  `source` (it came from there), `involved`, `unknown` (`@soc/contracts` `ENTITY_ROLES`). The Case
+  tab sets the role in label colour, never red (D3); the brief comment's Compromised line becomes
+  an Affected line under the same caps (D12); D14's wrong-and-missed compromise becomes victims not
+  named `affected` — a role claims no compromise, so there is nothing to be wrong. Artifacts
+  written before A6 read through `entityRole`: `compromised` and `targeted-only` as `affected`,
+  `attacker-controlled` as `source`, `clean` as `involved`. The prompt and submission hashes move,
+  so new runs are a new condition; the harm check (AC18) has not been re-run on it.

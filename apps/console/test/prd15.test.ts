@@ -280,8 +280,10 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
       const at = (needle: string): number => rows.findIndex((row) => row.includes(needle));
       // Entities: 3 lines, the last ending "+k more"; values shortened in the middle to 36.
       expect(at("LOOKED AT") - at("ENTITIES")).toBe(3);
-      expect(rows[at("ENTITIES") + 2]?.trim()).toMatch(/\+6 more$/);
-      expect(rows[at("ENTITIES")]).toContain("svc-account-00@corp-s…-long-domain-n COMPROMISED");
+      // The role words are shorter than the verdicts they replaced (§12 A6), so one more fits.
+      expect(rows[at("ENTITIES") + 2]?.trim()).toMatch(/\+5 more$/);
+      // The fixture predates A6: its `compromised` reads as the role, `affected`.
+      expect(rows[at("ENTITIES")]).toContain("svc-account-00@corp-s…-long-domain-n affected");
       // Looked at: 2 lines (no trace), `cited only: ` leading and "+k more" ending line 1.
       expect(rows[at("LOOKED AT")]).toMatch(/LOOKED AT\s+cited only: .* \+\d+ more$/);
       expect(rows[at("LOOKED AT") + 1]).toContain("38 checks · 5 empty · 2 failed · 1 truncated");
@@ -948,10 +950,9 @@ when("PRD-15 AC13 — a Phase-3 run on the Case tab", () => {
         const rows = body(ui.frame());
         const row = (needle: string): string => rows.find((text) => text.includes(needle)) ?? "";
         expect(row("AGENT SAYS")).toContain("Benign positive — authorised activity");
-        // Compromised first, then attacker-controlled; the attacker's address is never under it.
-        expect(row("ENTITIES")).toMatch(
-          /srv-dc01 COMPROMISED · 198\.51\.100\.42 attacker-controlled/,
-        );
+        // Affected first, then the source (§12 A6); the fixture's old states read as those roles.
+        expect(row("ENTITIES")).toMatch(/srv-dc01 affected · 198\.51\.100\.42 source/);
+        expect(rows.join("\n")).not.toMatch(/COMPROMISED|attacker-controlled/);
         expect(row("WOULD FLIP")).toMatch(/a second host with the same command\s+not seen q4 ▸$/);
         expect(rows.join("\n")).toMatch(/jliu sign-in from 188\.21\.237\.101\s+not checked/);
         expect(row("STILL OPEN")).toContain("admin: Was the maintenance window approved?");

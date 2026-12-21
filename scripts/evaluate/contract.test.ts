@@ -11,6 +11,7 @@ import {
 } from "../../apps/investigator/src/contracts/run.ts";
 import { findingsComment } from "../../apps/investigator/src/publish.ts";
 import { loadScenarios, type Scenario } from "../../apps/mock-sentinel/src/scenarios/scenarios.ts";
+import { entityRole } from "../../packages/contracts/src/assessment.ts";
 import {
   buildReport,
   contractOf,
@@ -30,9 +31,6 @@ import { baseRate, type Verdict } from "./scoring.ts";
 const ROOT = join(import.meta.dir, "..", "..");
 const scenarios = await loadScenarios();
 const rate = baseRate(scenarios.map((scenario) => scenario.verdict as Verdict));
-const union = new Set(
-  scenarios.flatMap((scenario) => (scenario.compromisedEntities ?? []).map((v) => v.toLowerCase())),
-);
 
 function scenarioById(id: string): Scenario {
   const found = scenarios.find((candidate) => candidate.id === id);
@@ -130,7 +128,7 @@ describe("PRD-15 AC14 — Given gen-1…gen-5 and the existing console fixtures,
             wouldFlip: (summary.wouldFlip ?? []).length > 0,
             openQuestion: summary.openQuestion !== undefined,
             entities: (summary.entities ?? []).length > 0,
-            compromised: (summary.entities ?? []).some((e) => e.state === "compromised"),
+            affected: (summary.entities ?? []).some((e) => entityRole(e) === "affected"),
             citations: result.citations !== undefined,
             lookedAt:
               (result.citedQueries ?? []).some((entry) => entry.kql !== undefined) ||
@@ -172,9 +170,9 @@ describe("PRD-15 AC14 — Given gen-1…gen-5 and the existing console fixtures,
             file,
             section: has.openQuestion,
           });
-          expect({ file, section: brief.includes("\n\nCompromised: ") }).toEqual({
+          expect({ file, section: brief.includes("\n\nAffected: ") }).toEqual({
             file,
-            section: has.compromised,
+            section: has.affected,
           });
           expect(brief).not.toContain("Looked at");
 
@@ -187,7 +185,7 @@ describe("PRD-15 AC14 — Given gen-1…gen-5 and the existing console fixtures,
             !!summary.benignBasis;
           expect({
             file,
-            contract: contractOf(result, scenarios[0] as Scenario, union) !== undefined,
+            contract: contractOf(result, scenarios[0] as Scenario) !== undefined,
           }).toEqual({ file, contract: recorded });
         }
       }
@@ -199,7 +197,7 @@ describe("PRD-15 AC14 — Given gen-1…gen-5 and the existing console fixtures,
     const all = (await Promise.all(FIXTURES.map(({ dir }) => runsIn(dir)))).flat();
     for (const { file, run } of all) {
       for (const result of run.results) {
-        if (contractOf(result, scenarios[0] as Scenario, union) !== undefined) recorded.push(file);
+        if (contractOf(result, scenarios[0] as Scenario) !== undefined) recorded.push(file);
       }
     }
     expect(recorded).toHaveLength(1);
@@ -234,49 +232,50 @@ function resultOn(
 }
 
 describe("PRD-15 D14 — one draw's contract figures", () => {
-  test("a bob.jones run marking mirage compromised and 203.0.113.77 attacker-controlled shows no wrong compromise", () => {
+  test("a scenario with no listed victim expects none, whatever roles the run gives", () => {
     const contract = contractOf(
       resultOn("aws-bob-jones-readonly", {
         entities: [
-          { value: "mirage", kind: "account", state: "compromised" },
-          { value: "203.0.113.77", kind: "ip", state: "attacker-controlled" },
-          { value: "bob.jones", kind: "account", state: "clean" },
+          { value: "mirage", kind: "account", role: "affected" },
+          { value: "203.0.113.77", kind: "ip", role: "source" },
+          { value: "bob.jones", kind: "account", role: "involved" },
         ],
       }),
       scenarioById("aws-bob-jones-readonly"),
-      union,
     );
-    expect(contract?.compromiseWrong).toBe(0);
-    expect(contract?.compromiseMissed).toBe(0);
-    expect(contract?.compromiseExpected).toBe(0);
+    expect(contract?.victimsMissed).toBe(0);
+    expect(contract?.victimsExpected).toBe(0);
   });
 
-  test("missed compromise is against the scenario's own list, wrong against the union, matched in full and case-insensitively", () => {
+  test("a victim is named when an affected entity matches it in full, case-insensitively; an old artifact's states read as roles (§12 A6)", () => {
     const takeover = scenarioById("mirage-account-takeover");
-    const marked = (values: [string, string][]) =>
+    const named = (entities: { value: string; role?: string; state?: string }[]) =>
       contractOf(
         resultOn(
           takeover.id,
-          { entities: values.map(([value, state]) => ({ value, kind: "account", state })) },
+          { entities: entities.map((entity) => ({ kind: "account", ...entity })) },
           { citations: { resolved: 0, unresolved: 0, unresolvedIds: [] } },
         ),
         takeover,
-        union,
       );
-    // Full value, any case: the listed victim is not missed.
-    expect(marked([["MIRAGE@pkwork.onmicrosoft.com", "compromised"]])?.compromiseMissed).toBe(0);
-    // A prefix is not the value: "mirage" is another scenario's victim, so not wrong, but this
-    // scenario's own victim is missed.
-    const prefix = marked([["mirage", "compromised"]]);
-    expect(prefix?.compromiseMissed).toBe(1);
-    expect(prefix?.compromiseWrong).toBe(0);
-    // Attacker-controlled counts toward neither; a value in no list is a wrong compromise.
-    const wrong = marked([
-      ["mirage@pkwork.onmicrosoft.com", "attacker-controlled"],
-      ["bob.jones", "compromised"],
-    ]);
-    expect(wrong?.compromiseMissed).toBe(1);
-    expect(wrong?.compromiseWrong).toBe(1);
+    // Full value, any case: the listed victim is named.
+    expect(
+      named([{ value: "MIRAGE@pkwork.onmicrosoft.com", role: "affected" }])?.victimsMissed,
+    ).toBe(0);
+    // A prefix is not the value.
+    expect(named([{ value: "mirage", role: "affected" }])?.victimsMissed).toBe(1);
+    // Only `affected` names a victim: the same value as the source does not.
+    expect(named([{ value: "mirage@pkwork.onmicrosoft.com", role: "source" }])?.victimsMissed).toBe(
+      1,
+    );
+    // An artifact written before A6: `compromised` reads as affected, `attacker-controlled` as source.
+    expect(
+      named([{ value: "mirage@pkwork.onmicrosoft.com", state: "compromised" }])?.victimsMissed,
+    ).toBe(0);
+    expect(
+      named([{ value: "mirage@pkwork.onmicrosoft.com", state: "attacker-controlled" }])
+        ?.victimsMissed,
+    ).toBe(1);
   });
 
   test("citations, table match, the uncited Why and the wouldFlip counts read the result's own citations", () => {
@@ -313,7 +312,6 @@ describe("PRD-15 D14 — one draw's contract figures", () => {
         },
       ),
       scenarioById("aws-bob-jones-readonly"),
-      union,
     );
     expect(contract).toMatchObject({
       citationsResolved: 5,

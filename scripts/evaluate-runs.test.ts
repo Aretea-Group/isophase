@@ -801,6 +801,7 @@ describe("PRD-15 AC15 — Given the stored runs and scenarios with compromisedEn
     tpPercent: 95,
     summaryExtra: {
       tpReason: "Privilege grant then MFA removal [q1].",
+      // Written before §12 A6, as a `state`: read as the role it implied, `affected`.
       entities: [{ value: "evil-victim@nowhere.example", kind: "account", state: "compromised" }],
     },
     resultExtra: cites([], 1),
@@ -819,9 +820,9 @@ describe("PRD-15 AC15 — Given the stored runs and scenarios with compromisedEn
       isError: false,
     }),
   ].join("\n");
-  const CONTRACT_LINE = /^(contract {2}| {10}(compromise|wouldFlip|benignBasis) )/;
+  const CONTRACT_LINE = /^(contract {2}| {10}(victims|wouldFlip|benignBasis) )/;
 
-  test("it prints citation resolution, table match, wrong and missed compromise, open-question presence, the benignBasis split by scenario truth, the wouldFlip counts and the uncited-Why share", async () => {
+  test("it prints citation resolution, table match, victims not named affected, open-question presence, the benignBasis split by scenario truth, the wouldFlip counts and the uncited-Why share", async () => {
     const corpus = await withCorpus([contractRun], [], {
       [`traces/contract-1-${bob.startingAlertId}.jsonl`]: trace,
     });
@@ -833,9 +834,9 @@ describe("PRD-15 AC15 — Given the stored runs and scenarios with compromisedEn
       expect(out).toContain(
         "contract  3 draws · citations 4/5 resolved · evidence cited 3/4 · table match 2/2 · Why uncited 1/3",
       );
-      // evil-victim is in no scenario's list; mirage@pkwork, the takeover's own victim, was missed.
+      // The takeover named evil-victim, not its own victim mirage@pkwork, as affected.
       expect(out).toContain(
-        "          compromise wrong 1 (1 draws) · missed 1/1 · open question 1/1 on inconclusive",
+        "          victims not named affected 1/1 · open question 1/1 on inconclusive",
       );
       expect(out).toContain(
         "          wouldFlip 1.0/draw · not-checked 1/3 · not-seen without a resolved cite 1/2 · submit rejections 1.00/run (1 traced)",
@@ -848,12 +849,12 @@ describe("PRD-15 AC15 — Given the stored runs and scenarios with compromisedEn
     }
   });
 
-  test("a bob.jones run marking mirage compromised and 203.0.113.77 attacker-controlled shows no wrong compromise", async () => {
+  test("a bob.jones run, whose scenario lists no victim, expects none", async () => {
     const corpus = await withCorpus([bobRun]);
     try {
       const { out } = await evaluate(corpus.runsDir, ["--run", "contract-bob"]);
       expect(out).toContain(bob.id);
-      expect(out).toContain("          compromise wrong 0 (0 draws) · missed — ·");
+      expect(out).toContain("          victims not named affected — ·");
     } finally {
       await rm(corpus.dir, { recursive: true, force: true });
     }

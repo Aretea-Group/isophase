@@ -520,7 +520,7 @@ function value(head: string, length = 128): string {
 /**
  * PRD-15 AC16 — the brief (Defender) comment carries the Phase 2 fields within its 1,000 characters.
  */
-describe("PRD-15 AC16 — Given a summary with every field at maximum, URLs in each new published field, and compromised and attacker-controlled entities, When it is rendered for a Defender incident", () => {
+describe("PRD-15 AC16 — Given a summary with every field at maximum, URLs in each new published field, and affected and source entities, When it is rendered for a Defender incident", () => {
   const URL_REASON = "The page at https://evil.example/r1 was only documentation.";
   const MAX = {
     tpPercent: 20,
@@ -547,15 +547,15 @@ describe("PRD-15 AC16 — Given a summary with every field at maximum, URLs in e
       ask: "Did the user open https://share.example/doc on purpose after the change was approved?",
       who: "asset-owner",
     },
-    // 8 entities at the 128-character cap: three compromised, three attacker-controlled.
+    // 8 entities at the 128-character cap: three affected, three the source.
     entities: [
-      { value: value("https://victim.example/"), kind: "other", state: "compromised" },
-      { value: value("attacker-a-"), kind: "ip", state: "attacker-controlled" },
-      { value: value("victim-two-"), kind: "account", state: "compromised" },
-      { value: value("attacker-b-"), kind: "domain", state: "attacker-controlled" },
-      { value: value("victim-three-"), kind: "host", state: "compromised" },
-      { value: value("attacker-c-"), kind: "ip", state: "attacker-controlled" },
-      { value: value("targeted-"), kind: "account", state: "targeted-only" },
+      { value: value("https://victim.example/"), kind: "other", role: "affected" },
+      { value: value("attacker-a-"), kind: "ip", role: "source" },
+      { value: value("victim-two-"), kind: "account", role: "affected" },
+      { value: value("attacker-b-"), kind: "domain", role: "source" },
+      { value: value("victim-three-"), kind: "host", role: "affected" },
+      { value: value("attacker-c-"), kind: "ip", role: "source" },
+      { value: value("targeted-"), kind: "account", role: "involved" },
       { value: value("clean-"), kind: "host", state: "clean" },
     ],
   };
@@ -579,11 +579,11 @@ describe("PRD-15 AC16 — Given a summary with every field at maximum, URLs in e
   });
 
   test("the never-dropped parts are within their caps", () => {
-    const [, call, compromised, why] = paragraphs;
+    const [, call, affected, why] = paragraphs;
     expect(call).toBe("Agent's assessment: benign positive — authorised activity");
     expect(call?.length).toBeLessThanOrEqual(BRIEF_CAPS.call);
-    expect(compromised).toStartWith("Compromised: ");
-    expect(compromised?.length).toBeLessThanOrEqual(BRIEF_CAPS.compromised);
+    expect(affected).toStartWith("Affected: ");
+    expect(affected?.length).toBeLessThanOrEqual(BRIEF_CAPS.affected);
     expect(why).toStartWith("Why: The leading benign reason");
     expect(why?.length).toBeLessThanOrEqual(BRIEF_CAPS.why);
     const found = paragraphs.find((paragraph) => paragraph.startsWith("Found: SigninLogs"));
@@ -596,7 +596,7 @@ describe("PRD-15 AC16 — Given a summary with every field at maximum, URLs in e
     const full = renderBrief(SHORT, 10_000);
     expect(labels(full)).toEqual([
       "Agent's assess",
-      "Compromised: h",
+      "Affected: hxxp",
       "Why: The leadi",
       "Against: The p",
       "Would flip: be",
@@ -626,7 +626,7 @@ describe("PRD-15 AC16 — Given a summary with every field at maximum, URLs in e
     // Nothing else ever drops: the floor is the never-dropped parts.
     expect(labels(renderBrief(SHORT, 10))).toEqual([
       "Agent's assess",
-      "Compromised: h",
+      "Affected: hxxp",
       "Why: The leadi",
       "Found: First f",
       "Automated agen",
@@ -660,39 +660,41 @@ describe("PRD-15 AC16 — Given a summary with every field at maximum, URLs in e
     expect(kept).toContain("hxxps://share[.]example/doc");
     expect(kept).toContain("hxxps://victim[.]example/");
     expect(kept).toContain("hxxps://evil[.]example/r1");
-    expect(body).toContain("Compromised: hxxps://victim[.]example/");
+    expect(body).toContain("Affected: hxxps://victim[.]example/");
   });
 
-  test("no attacker-controlled entity is on the Compromised line", () => {
+  test("only affected entities are on the Affected line", () => {
     for (const rendered of [body, renderBrief(SHORT, 10_000)]) {
-      const line = rendered.split("\n\n").find((p) => p.startsWith("Compromised: ")) ?? "";
+      const line = rendered.split("\n\n").find((p) => p.startsWith("Affected: ")) ?? "";
       expect(line).not.toContain("attacker-");
       expect(line).not.toContain("targeted-");
       expect(line).not.toContain("clean-");
     }
-    // Every compromised entity is on it when there is room: 30-character values all fit.
+    // Every affected entity is on it when there is room: 30-character values all fit.
     expect(renderBrief(SHORT, 10_000)).toContain(
-      `Compromised: hxxps://victim[.]example/xxxxxxx · victim-two-xxxxxxxxxxxxxxxxxxx · victim-three-xxxxxxxxxxxxxxxxx`,
+      `Affected: hxxps://victim[.]example/xxxxxxx · victim-two-xxxxxxxxxxxxxxxxxxx · victim-three-xxxxxxxxxxxxxxxxx`,
     );
   });
 
-  test("with no compromised entity, there is no Compromised line — not even from the alert", () => {
-    const none = MAX.entities.filter((entity) => entity.state !== "compromised");
+  test("with no affected entity, there is no Affected line — not even from the alert's compromisedEntity", () => {
+    const none = MAX.entities.filter((entity) => entity.role !== "affected");
     const rendered = findingsComment("a1", { ...MAX, entities: none }, 1_000, {
       alert: { compromisedEntity: "victim-two" },
     });
-    expect(rendered).not.toContain("Compromised");
-    expect(findingsComment("a1", { ...MAX, entities: undefined }, 1_000)).not.toContain(
-      "Compromised",
-    );
+    expect(rendered).not.toContain("Affected");
+    expect(rendered).not.toContain("victim-two");
+    expect(findingsComment("a1", { ...MAX, entities: undefined }, 1_000)).not.toContain("Affected");
   });
 
-  test("three compromised 128-character values show the first shortened to 48, then +2 more, within 120", () => {
+  test("three affected 128-character values show each shortened to 48, as many as fit, then +k more, within 120", () => {
     const line = paragraphs[2] ?? "";
     const first = middleElide("hxxps://victim[.]example/" + "x".repeat(105), 48);
     expect(first.length).toBe(48);
     expect(first).toContain("…");
-    expect(line).toBe(`Compromised: ${first} · +2 more`);
+    const second = middleElide("victim-two-" + "x".repeat(117), 48);
+    // "Affected: " is three characters shorter than the "Compromised: " it replaced (§12 A6), so a
+    // second value now fits.
+    expect(line).toBe(`Affected: ${first} · ${second} · +1 more`);
     expect(line.length).toBeLessThanOrEqual(120);
   });
 
@@ -745,10 +747,10 @@ describe("PRD-15 §12 A3 — the full form's Case sections and its Looked at lin
     ],
     openQuestion: { ask: "Was a cleanup scheduled that night?", who: "asset-owner" },
     entities: [
-      { value: "jliu", kind: "account", state: "unknown" },
-      { value: "188.21.237.101", kind: "ip", state: "attacker-controlled" },
-      { value: "srv-dc01", kind: "host", state: "targeted-only" },
-      { value: "win11a", kind: "host", state: "compromised" },
+      { value: "jliu", kind: "account", role: "unknown" },
+      { value: "188.21.237.101", kind: "ip", role: "source" },
+      { value: "srv-dc01", kind: "host", role: "involved" },
+      { value: "win11a", kind: "host", role: "affected" },
     ],
   };
   const FACTS = {
@@ -771,11 +773,29 @@ describe("PRD-15 §12 A3 — the full form's Case sections and its Looked at lin
     ],
   };
 
+  test("an artifact from before §12 A6 publishes its old labels as roles, never as a compromise", () => {
+    const legacy = {
+      ...SUMMARY_15,
+      entities: [
+        { value: "jliu", kind: "account", state: "unknown" },
+        { value: "188.21.237.101", kind: "ip", state: "attacker-controlled" },
+        { value: "win11a", kind: "host", state: "compromised" },
+      ],
+    };
+    const full = renderFindings(legacy, FACTS);
+    expect(full).toContain(
+      "Entities:\n- win11a (affected)\n- 188.21.237.101 (source)\n- jliu (unknown)",
+    );
+    expect(renderBrief(legacy)).toContain("\n\nAffected: win11a\n\n");
+    for (const text of [full, renderBrief(legacy)])
+      expect(text.toLowerCase()).not.toContain("compromise");
+  });
+
   test("it renders every section in the Case order, with Looked at from the result", () => {
     expect(renderFindings(SUMMARY_15, FACTS)).toBe(
       [
         "Agent's assessment: likely benign — nothing malicious found",
-        "Entities:\n- win11a (compromised)\n- 188.21.237.101 (attacker-controlled)\n- jliu (unknown)\n- srv-dc01 (targeted)",
+        "Entities:\n- win11a (affected)\n- 188.21.237.101 (source)\n- srv-dc01 (involved)\n- jliu (unknown)",
         "Looked at:\n- cited only: any time, 22:45–01:00\n- 10 checks · 1 empty · 2 failed",
         "Why: Limited benign uncertainty remains.",
         "Against: Observed malicious activity.",
@@ -806,7 +826,7 @@ describe("PRD-15 §12 A3 — the full form's Case sections and its Looked at lin
     expect(renderFindings(SUMMARY_15)).not.toContain("Looked at");
     // A summary from before Phase 2 renders none of the new sections.
     const old = renderFindings(SUMMARY);
-    for (const label of ["Entities:", "Looked at:", "Would flip:", "Still open", "Compromised"]) {
+    for (const label of ["Entities:", "Looked at:", "Would flip:", "Still open", "Affected"]) {
       expect(old).not.toContain(label);
     }
   });
