@@ -9,9 +9,13 @@ import { z } from "zod";
  * project does not. Re-deriving it later from the same documentation is the waste D7 exists to
  * avoid.
  *
- * Nothing in the investigation path writes these today: PRD-10 §4.1 D5 fixes publication as additive
+ * Nothing in the investigation path writes these: PRD-10 §4.1 D5 fixes publication as additive
  * comment text and never a state change, so this is vocabulary held for a future decision rather
- * than a field in flight.
+ * than a field in flight. The comment states the agent's assessment **in words** — "Agent's
+ * assessment: false positive", the D9 label from `assessmentOf` — which amends ADR 013 §2's
+ * likelihood (PRD-15 D12, ADR 018). It still never writes Defender's or Sentinel's
+ * `classification`, `status` or `determination` field, so PRD-10 §3 holds unchanged, and these enum
+ * spellings never appear in it.
  */
 export const AnalystClassification = z.enum([
   "TruePositive",

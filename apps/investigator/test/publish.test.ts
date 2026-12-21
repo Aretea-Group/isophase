@@ -16,7 +16,14 @@ import {
 
 import type { InvestigationRun } from "../src/contracts/run.ts";
 import { executeRun, type InvestigatorConfig, type InvestigatorDeps } from "../src/execute-run.ts";
-import { findingsComment, renderFindings } from "../src/publish.ts";
+import {
+  BRIEF_CAPS,
+  capText,
+  COMMENT_CLOSING,
+  findingsComment,
+  renderBrief,
+  renderFindings,
+} from "../src/publish.ts";
 import { testSourceSet } from "./fixtures/source.ts";
 
 /**
@@ -232,7 +239,8 @@ describe("publication (PRD-10 §4.2)", () => {
     expect(full.length).toBeGreaterThan(1_000);
     expect(brief.length).toBeLessThanOrEqual(1_000);
     expect(brief).toContain(findingsMarker("a1"));
-    expect(brief).toContain("90% true positive");
+    expect(brief).toContain("Agent's assessment: true positive");
+    expect(brief).not.toContain("% true positive");
     // The sentence that stops a reader assuming the case was actioned survives the shortening.
     expect(brief).toContain("status and classification are unchanged");
     expect(brief).not.toEndWith("[truncated]");
@@ -241,25 +249,30 @@ describe("publication (PRD-10 §4.2)", () => {
   test("an unbounded destination still gets the full render", () => {
     const body = findingsComment("a1", SUMMARY);
 
-    expect(body).toContain("Supporting a false positive:");
-    expect(body).toContain("Lines of enquiry checked:");
+    expect(body).toContain("Against: Limited benign uncertainty remains.");
+    expect(body).toContain("Did:\n- Checked the relevant telemetry.");
   });
 
-  test("the rendered comment states a likelihood and sets no classification (D5)", () => {
-    const body = renderFindings(SUMMARY);
-
-    expect(body).toContain("90% true positive");
-    expect(body).toContain("Impact: confirmed-compromise.");
-    expect(body).toContain("has not changed this alert's status or classification");
-    // The fence in §3, asserted rather than trusted: this renderer is where "and set the
-    // classification while we're here" would actually land.
-    for (const forbidden of [
-      "TruePositive",
-      "BenignPositive",
-      "determination",
-      "Recommended action",
-    ]) {
-      expect(body).not.toContain(forbidden);
+  test("the rendered comment states the assessment in words and sets no classification (PRD-10 D5, PRD-15 D12)", () => {
+    for (const body of [renderFindings(SUMMARY), findingsComment("a1", SUMMARY, 1_000)]) {
+      expect(body).toContain("Agent's assessment: true positive");
+      // No likelihood and no impact in either form (PRD-15 D6).
+      expect(body).not.toContain("90% true positive");
+      expect(body).not.toContain("% true positive");
+      expect(body).not.toContain("Impact:");
+      expect(body).not.toContain("confirmed-compromise");
+      expect(body).toContain("status and classification are unchanged");
+      // The fence in §3, asserted rather than trusted: this renderer is where "and set the
+      // classification while we're here" would actually land.
+      for (const forbidden of [
+        "TruePositive",
+        "BenignPositive",
+        "determination",
+        "Recommended action",
+        "Not malicious",
+      ]) {
+        expect(body).not.toContain(forbidden);
+      }
     }
   });
 });
@@ -308,5 +321,172 @@ describe("PRD-12 AC5 — URLs in the published comment are defanged", () => {
     expect(dodged).not.toContain("evil.example");
     expect(full).toContain("hxxp://other[.]example");
     expect(full).toContain("hxxps://c2[.]example:8443/x");
+  });
+});
+
+function sentences(count: number, word: string): string {
+  return Array.from(
+    { length: count },
+    (_, index) => `${word} sentence ${index} carries detail.`,
+  ).join(" ");
+}
+
+/** The full render of the shared summary at another likelihood. */
+function at(tpPercent: number): string {
+  return renderFindings({ ...SUMMARY, tpPercent, fpPercent: 100 - tpPercent });
+}
+
+/** Each paragraph's first 14 characters: enough to tell the parts apart. */
+function labels(body: string): string[] {
+  return body.split("\n\n").map((paragraph) => paragraph.slice(0, 14));
+}
+
+/**
+ * PRD-15 D12 — the comment is the Case tab, capped, from today's fields (Phase 1).
+ */
+describe("PRD-15 D12 — the comment", () => {
+  const LONG = {
+    tpPercent: 15,
+    tpReason: `Against-side reasoning. ${sentences(30, "Malicious")}`,
+    fpPercent: 85,
+    fpReason: `The leading benign reason. ${sentences(30, "Benign")}`,
+    whatHappened: `A long narrative. ${sentences(40, "Narrative")}`,
+    impact: "none" as const,
+    keyEvidence: [
+      `First finding [q1]. ${sentences(20, "Evidence")}`,
+      "Second finding.",
+      "Third finding.",
+    ],
+    researchDone: ["Checked one thing [q2].", "Checked another."],
+  };
+
+  test("the call line is the D9 label in lower case, and the leading reason is the Why", () => {
+    expect(at(60)).toStartWith("Agent's assessment: true positive\n\nWhy: Observed malicious");
+    expect(at(60)).toContain("Against: Limited benign uncertainty remains.");
+    expect(at(40)).toStartWith("Agent's assessment: false positive\n\nWhy: Limited benign");
+    expect(at(40)).toContain("Against: Observed malicious activity.");
+    expect(at(50)).toStartWith(
+      "Agent's assessment: undetermined\n\nMalicious: Observed malicious activity.\n\nBenign: Limited benign uncertainty remains.",
+    );
+    expect(at(50)).not.toContain("Against:");
+    expect(at(50)).not.toContain("Why:");
+  });
+
+  test("the full form renders every Case section in the Case order, with item lines", () => {
+    const body = renderFindings(SUMMARY);
+    expect(body).toBe(
+      [
+        "Agent's assessment: true positive",
+        "Why: Observed malicious activity.",
+        "Against: Limited benign uncertainty remains.",
+        "Found:\n- A decisive telemetry finding.",
+        "Did:\n- Checked the relevant telemetry.",
+        "What happened: The account performed malicious activity after the alert.",
+        COMMENT_CLOSING,
+      ].join("\n\n"),
+    );
+  });
+
+  test("the brief form fits, keeps the never-dropped parts within their caps, and drops the rest bottom-up", () => {
+    const body = findingsComment("a1", LONG, 1_000);
+    const paragraphs = body.split("\n\n");
+
+    expect(body.length).toBeLessThanOrEqual(1_000);
+    // Only paragraphs: no line breaks inside one, no item lines.
+    for (const paragraph of paragraphs) {
+      expect(paragraph).not.toContain("\n");
+      expect(paragraph).not.toStartWith("- ");
+    }
+    expect(paragraphs[0]).toBe(findingsMarker("a1"));
+    expect(paragraphs[1]).toBe("Agent's assessment: false positive");
+    expect(paragraphs[2]).toStartWith("Why: The leading benign reason.");
+    expect(paragraphs[2]?.length).toBeLessThanOrEqual(BRIEF_CAPS.why);
+    // The Why is cut at a sentence boundary, never mid-word.
+    expect(paragraphs[2]).toMatch(/carries detail\.$/);
+    expect(paragraphs.some((paragraph) => paragraph.startsWith("Found: First finding."))).toBe(
+      true,
+    );
+    const found = paragraphs.find((paragraph) => paragraph.startsWith("Found: First"));
+    expect(found?.length).toBeLessThanOrEqual(BRIEF_CAPS.firstFound);
+    expect(paragraphs.at(-1)).toBe(COMMENT_CLOSING);
+    expect(COMMENT_CLOSING.length).toBeLessThanOrEqual(BRIEF_CAPS.closing);
+    // The narrative went first, and nothing was clipped out of it.
+    expect(body).not.toContain("What happened:");
+    expect(body).not.toContain("Narrative sentence");
+    // Citation tokens never reach the case.
+    expect(body).not.toMatch(/\[[qw]\d+\]/);
+  });
+
+  test("parts drop in D12's order: narrative, Did, Found 3 then 2, Against", () => {
+    const short = {
+      ...SUMMARY,
+      keyEvidence: ["First finding.", "Second finding.", "Third finding."],
+      researchDone: ["Checked one thing."],
+    };
+    const full = renderBrief(short, 10_000);
+    expect(labels(full)).toEqual([
+      "Agent's assess",
+      "Why: Observed ",
+      "Against: Limit",
+      "Found: First f",
+      "Found: Second ",
+      "Found: Third f",
+      "Did: Checked o",
+      "What happened:",
+      "Automated agen",
+    ]);
+
+    const without = (text: string) => full.replace(`\n\n${text}`, "");
+    const narrative = "What happened: The account performed malicious activity after the alert.";
+    const did = "Did: Checked one thing.";
+    const steps = [
+      without(narrative),
+      without(narrative).replace(`\n\n${did}`, ""),
+      without(narrative).replace(`\n\n${did}`, "").replace("\n\nFound: Third finding.", ""),
+      without(narrative)
+        .replace(`\n\n${did}`, "")
+        .replace("\n\nFound: Third finding.", "")
+        .replace("\n\nFound: Second finding.", ""),
+    ];
+    for (const expected of steps) {
+      expect(renderBrief(short, expected.length)).toBe(expected);
+    }
+    const floor = steps.at(-1)?.replace("\n\nAgainst: Limited benign uncertainty remains.", "");
+    expect(renderBrief(short, 10)).toBe(floor ?? "");
+  });
+
+  test("at 41–59 both sides are the Why, each at most 140 characters", () => {
+    const body = renderBrief({ ...LONG, tpPercent: 50, fpPercent: 50 });
+    const [, malicious, benign] = body.split("\n\n");
+    expect(malicious).toStartWith("Malicious: Against-side reasoning.");
+    expect(benign).toStartWith("Benign: The leading benign reason.");
+    expect(malicious?.length).toBeLessThanOrEqual(BRIEF_CAPS.whySide);
+    expect(benign?.length).toBeLessThanOrEqual(BRIEF_CAPS.whySide);
+    expect(body).not.toContain("Against:");
+  });
+
+  test("the body is byte-identical within a band and across impacts", () => {
+    const base = findingsComment("a1", LONG, 1_000);
+    for (const tpPercent of [0, 20, 40]) {
+      for (const impact of [undefined, "none", "contained", "confirmed-compromise", "unknown"]) {
+        const variant = { ...LONG, tpPercent, fpPercent: 100 - tpPercent, impact } as typeof LONG;
+        expect(findingsComment("a1", variant, 1_000)).toBe(base);
+      }
+    }
+  });
+
+  test("a cap ends at a sentence boundary, or at a word boundary with an ellipsis", () => {
+    expect(capText("Short.", 70)).toBe("Short.");
+    expect(capText("One sentence here. Two sentences there and more.", 30)).toBe(
+      "One sentence here.",
+    );
+    // A first sentence under half the cap would waste the room: cut at a word instead.
+    expect(capText("Tiny. A much longer second sentence that runs on and on.", 40)).toBe(
+      "Tiny. A much longer second sentence…",
+    );
+    expect(capText("no sentence boundary anywhere in this text at all", 20)).toBe("no sentence…");
+    const cut = capText("alpha beta, gamma delta epsilon", 13);
+    expect(cut).toBe("alpha beta…");
+    expect(cut.length).toBeLessThanOrEqual(13);
   });
 });
