@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@earendil-works/pi-ai";
 
 import type { WebFetchClient } from "../clients/fetch.ts";
+import type { CitationRegistry } from "./citations.ts";
 import { escapeEnvelopeText, type FetchAllowlist } from "./web-envelope.ts";
 
 const Params = Type.Object(
@@ -35,10 +36,11 @@ export const WEB_FETCH = {
 export function createWebFetchTool(
   client: WebFetchClient,
   allowlist: FetchAllowlist,
+  citations?: CitationRegistry,
 ): AgentTool<typeof Params> {
   return {
     ...WEB_FETCH,
-    execute: async (_toolCallId, params, signal) => {
+    execute: async (toolCallId, params, signal) => {
       const allowed = allowlist.match(params.url);
       if (allowed === undefined) {
         throw new Error(
@@ -61,12 +63,15 @@ export function createWebFetchTool(
         );
       }
       const retrieved = new Date().toISOString();
+      // The id sits outside `<web_content>`, so the page cannot forge or move it (D11).
+      const prefix = citations?.issue("w", toolCallId, { url: page.url }) ?? "";
 
       return {
         content: [
           {
             type: "text",
             text:
+              prefix +
               `<web_content url="${escapeEnvelopeText(page.url)}" retrieved="${retrieved}" ` +
               `title="${escapeEnvelopeText(page.title)}">\n` +
               `${escapeEnvelopeText(page.content)}\n</web_content>`,

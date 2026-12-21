@@ -1,6 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 
 import {
+  assertBenignBasis,
   assertPercentagesSumTo100,
   InvestigationSummarySchema,
   type InvestigationSummary,
@@ -36,6 +37,7 @@ export function createSubmitInvestigationTool(
     ...SUBMIT_INVESTIGATION,
     execute: async (_toolCallId, params) => {
       assertPercentagesSumTo100(params);
+      assertBenignBasis(params);
       onSubmit(params);
 
       return {

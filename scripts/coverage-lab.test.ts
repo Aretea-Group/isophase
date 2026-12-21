@@ -109,6 +109,7 @@ async function investigate(
       return fauxAssistantMessage(
         fauxToolCall("submit_investigation", {
           tpPercent: 10,
+          benignBasis: "rule-misfire",
           tpReason: "r",
           fpPercent: 90,
           fpReason: "r",

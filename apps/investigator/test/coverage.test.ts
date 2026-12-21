@@ -28,6 +28,7 @@ import { TEST_SOURCE_PROFILE } from "./fixtures/source.ts";
 
 const SUMMARY = {
   tpPercent: 10,
+  benignBasis: "rule-misfire" as const,
   tpReason: "r",
   fpPercent: 90,
   fpReason: "r",

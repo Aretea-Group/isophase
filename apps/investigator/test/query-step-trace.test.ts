@@ -20,20 +20,23 @@ import { EvaluatingFixtureSource, TEST_SOURCE_PROFILE, testSourceSet } from "./f
 
 /**
  * PRD-15 AC6 — the harness records each query call's outcome class as a model-invisible trace
- * event (D4), and no hash moves.
+ * event (D4), and the event moves no hash.
  *
- * The hashes are the values computed at ab2cece, the commit before the event existed, the same way
- * `provenance.test.ts` computes them. The event goes to the trace sink only; if it had leaked into
- * a prompt or a tool schema, these would move.
+ * Proven at Phase 1 against the values computed at ab2cece, the commit before the event existed:
+ * `51aeaf96c5a5` (fixture), `f763a152bd38` (Sentinel) and `ea3bd1aa7e31` (submission). Phase 2
+ * then moved all three by design (D7, D8, D9, D11), so the pins below are the Phase 2 condition's.
+ * The event goes to the trace sink only; if it leaked into a prompt or a tool schema, these would
+ * move without a prompt edit.
  */
 const BASELINE = {
-  fixturePromptHash: "51aeaf96c5a5",
-  sentinelPromptHash: "f763a152bd38",
-  submissionHash: "ea3bd1aa7e31",
+  fixturePromptHash: "cf6374467e5a",
+  sentinelPromptHash: "7596bee32a25",
+  submissionHash: "861cb45cf7f5",
 };
 
 const SUMMARY = {
   tpPercent: 20,
+  benignBasis: "authorised-activity" as const,
   tpReason: "The console sessions came from an unmanaged device.",
   fpPercent: 80,
   fpReason: "The sessions match the account's routine administration.",
@@ -60,9 +63,9 @@ describe("PRD-15 AC6 — query_step trace events", () => {
     const source = new EvaluatingFixtureSource();
     const faux = fauxProvider();
     const calls = [
-      fauxToolCall("query_security_data", { query: EMPTY_COUNT }),
-      fauxToolCall("query_security_data", { query: ROWS }),
-      fauxToolCall("query_security_data", { query: REJECTED }),
+      fauxToolCall("query_security_data", { query: EMPTY_COUNT, purpose: "check the sessions" }),
+      fauxToolCall("query_security_data", { query: ROWS, purpose: "check the sessions" }),
+      fauxToolCall("query_security_data", { query: REJECTED, purpose: "check the sessions" }),
       // No `query` at all: Pi rejects it against the TypeBox schema before the tool runs.
       fauxToolCall("query_security_data", { kql: ROWS }),
     ];
@@ -116,8 +119,14 @@ describe("PRD-15 AC6 — query_step trace events", () => {
     // One per call, keyed to the call it classifies, and nothing beyond the three fields.
     expect(steps.map((step) => step["toolCallId"])).toEqual(calls.map((call) => call.id));
     expect(ends.map((end) => end["toolCallId"])).toEqual(calls.map((call) => call.id));
+    // Nothing beyond the class, and from Phase 2 the citation id a successful call was given.
+    expect(steps.map((step) => step["citationId"])).toEqual(["q1", "q2", undefined, undefined]);
     for (const step of steps) {
-      expect(Object.keys(step).toSorted()).toEqual(["at", "outcome", "toolCallId", "type"]);
+      expect(
+        Object.keys(step)
+          .filter((key) => key !== "citationId")
+          .toSorted(),
+      ).toEqual(["at", "outcome", "toolCallId", "type"]);
     }
     // The rejection reached the model as the engine wrote it.
     expect(JSON.stringify(ends[2])).toContain(REJECTION);

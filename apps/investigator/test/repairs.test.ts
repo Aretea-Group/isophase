@@ -213,7 +213,10 @@ describe("query_security_data applies the repair and nothing else", () => {
   test("a repaired error keeps the connector error as its cause", async () => {
     const original = new SentinelApiError("query_error", 400, DEFENDER_UNKNOWN_COLUMN);
     const thrown = await failingTool(original)
-      .execute("call", { query: "DeviceProcessEvents | project ProcessCommandline" })
+      .execute("call", {
+        query: "DeviceProcessEvents | project ProcessCommandline",
+        purpose: "test",
+      })
       .catch((caught: unknown) => caught);
 
     expect(thrown).toBeInstanceOf(Error);
@@ -224,7 +227,7 @@ describe("query_security_data applies the repair and nothing else", () => {
   test("an error with nothing to append is rethrown as the very same object", async () => {
     const original = new SentinelApiError("rate_limited", 429, "Too many requests");
     const thrown = await failingTool(original)
-      .execute("call", { query: "DeviceProcessEvents | take 1" })
+      .execute("call", { query: "DeviceProcessEvents | take 1", purpose: "test" })
       .catch((caught: unknown) => caught);
 
     expect(thrown).toBe(original);

@@ -69,4 +69,11 @@ export {
   type BenignBasis,
   type Lean,
 } from "./assessment.ts";
-export { CITATION_TOKEN, citationIds, stripCitations } from "./citations.ts";
+export {
+  CITATION_MARKER,
+  CITATION_TOKEN,
+  citationIds,
+  citationPrefix,
+  stripCitations,
+  withoutCitationPrefix,
+} from "./citations.ts";

@@ -351,9 +351,11 @@ describe("AC12 — provenance and the condition key", () => {
       baseUrl: "http://localhost:8787",
     }).profile;
 
-    expect(computePromptHash(sentinel)).toBe("f763a152bd38");
+    // PRD-15 Phase 2 moved it from `f763a152bd38` / `9b3097c77036`: the D7 and D9 wording, the
+    // required `purpose`, the citation marker and the new submit fields, in its one hash move.
+    expect(computePromptHash(sentinel)).toBe("7596bee32a25");
     expect(
       computePromptHash({ primaryId: "sentinel", sources: new Map([["sentinel", sentinel]]) }),
-    ).toBe("9b3097c77036");
+    ).toBe("0b02ae1ac1a2");
   });
 });

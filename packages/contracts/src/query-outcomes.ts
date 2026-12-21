@@ -1,3 +1,4 @@
+import { withoutCitationPrefix } from "./citations.ts";
 import { KUSTO_IDENTIFIER, leadingTable } from "./kql-text.ts";
 
 /**
@@ -167,8 +168,11 @@ function classifyError(query: string, rawText: string): QueryOutcomeClass {
 function resultTable(
   text: string,
 ): { rows: unknown[][]; truncated: boolean; noticed: boolean } | undefined {
-  const notice = text.indexOf("\n\nNOTE: this result was too large");
-  const json = notice === -1 ? text : text.slice(0, notice);
+  // A citation prefix (PRD-15 D11) is stripped first, so a prefixed result classifies exactly as
+  // the same result did before ids existed (AC9).
+  const body = withoutCitationPrefix(text);
+  const notice = body.indexOf("\n\nNOTE: this result was too large");
+  const json = notice === -1 ? body : body.slice(0, notice);
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
