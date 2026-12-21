@@ -15,9 +15,9 @@ import {
   InvestigationHarness,
   type InvestigationMetrics,
 } from "../apps/investigator/src/harness.ts";
-import { classifyQueryOutcome } from "../packages/contracts/src/query-outcomes.ts";
 import { createSentinelSourceBundle } from "../apps/investigator/src/source-profile.ts";
 import { createTracer } from "../apps/investigator/src/trace.ts";
+import { classifyQueryOutcome } from "../packages/contracts/src/query-outcomes.ts";
 import {
   SentinelApiClient,
   type SecurityDataSource,
