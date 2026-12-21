@@ -60,37 +60,38 @@ export type Palette = typeof DARK;
 /**
  * The same meanings on a light background.
  *
- * Text and anything read for content clear 4.5:1 on white; `dim` sits at the 4.5:1 floor, so asides
- * stay quieter than body text without fading out. The selection inverts to a pale fill under dark
- * text rather than white text on a dark bar, because every span on a selected row keeps its own
- * foreground and only some of them are light.
+ * GitHub's Primer light colours, which are tuned for long reading on white. The first light palette
+ * used near-black text and pure reds; on the live test it read as heavy, with labels as loud as
+ * their values. Body text and values sit at Primer's default; labels and asides share its muted
+ * grey, quieter than values but above 4.5:1. The selection is a pale fill under dark text rather
+ * than white text on a dark bar, because every span on a selected row keeps its own foreground.
  */
 const LIGHT: Palette = {
-  text: "#1c1c1c",
-  heading: "#000000",
-  label: "#585858",
-  dim: "#767676",
-  rule: "#5f875f",
-  border: "#b2b2b2",
-  borderFocused: "#0087af",
-  title: "#3a3a3a",
-  selected: "#c6e2f5",
-  band: "#eaf2f8",
-  running: "#0087af",
-  stale: "#808080",
-  failed: "#af0000",
-  ok: "#007a00",
-  truePositive: "#af0000",
-  falsePositive: "#007a00",
-  inconclusive: "#875f00",
-  severityHigh: "#c00000",
-  severityMedium: "#a85000",
-  severityLow: "#005faf",
-  accent: "#0077a8",
-  brandPrimary: "#0077a8",
-  brandSecondary: "#00875f",
-  scrollThumb: "#a8a8a8",
-  scrollTrack: "#e8e8e8",
+  text: "#24292f",
+  heading: "#1f2328",
+  label: "#6e7781",
+  dim: "#6e7781",
+  rule: "#8c959f",
+  border: "#d0d7de",
+  borderFocused: "#0969da",
+  title: "#57606a",
+  selected: "#ddf4ff",
+  band: "#f3f6f9",
+  running: "#0969da",
+  stale: "#8c959f",
+  failed: "#cf222e",
+  ok: "#1a7f37",
+  truePositive: "#cf222e",
+  falsePositive: "#1a7f37",
+  inconclusive: "#9a6700",
+  severityHigh: "#cf222e",
+  severityMedium: "#bc4c00",
+  severityLow: "#0969da",
+  accent: "#0969da",
+  brandPrimary: "#0969da",
+  brandSecondary: "#1a7f37",
+  scrollThumb: "#afb8c1",
+  scrollTrack: "#eaeef2",
 };
 
 export type ThemeMode = "dark" | "light";

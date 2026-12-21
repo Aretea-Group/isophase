@@ -185,8 +185,13 @@ export interface Layout {
  * same facts and can be reached at any size. Whatever survives the cascade returns to the run list,
  * which is the pane that gains from being long. The sum never exceeds the rows available, which is
  * the whole point: the previous budget could hand out 21 rows in a 20-row column.
+ *
+ * `showCase` is false while pane [4] already shows the case facts — the Case tab, or an alert from
+ * the queue. Printing them twice was most of the "lot of text" on a small screen (live test,
+ * 2026-12-21); the rows go to the run list. It changes on a tab switch or a focus change, both
+ * deliberate, never on moving a selection.
  */
-export function layout(width: number, height: number): Layout {
+export function layout(width: number, height: number, showCase = true): Layout {
   const narrow = width < NARROW_WIDTH;
   // Surplus width goes to the sidebar until it reaches its ceiling, because that is the pane whose
   // content is being cut: at 200 columns `[3] Case` was still clipping `SOC-RULE-0001-RdpBruteFo…`
@@ -220,7 +225,9 @@ export function layout(width: number, height: number): Layout {
 
   const caseWanted = clamp(Math.floor(rows * 0.3), CASE_MIN_HEIGHT, CASE_MAX_HEIGHT);
   const caseHeight =
-    narrow || Math.min(left, caseWanted) < CASE_ABS_MIN_HEIGHT ? 0 : Math.min(left, caseWanted);
+    !showCase || narrow || Math.min(left, caseWanted) < CASE_ABS_MIN_HEIGHT
+      ? 0
+      : Math.min(left, caseWanted);
   left -= caseHeight;
 
   const runsHeight = runsFloor + left;

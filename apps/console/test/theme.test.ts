@@ -59,7 +59,7 @@ when("theme", () => {
       await setup.renderOnce();
       const light = textColours(setup.captureSpans() as unknown as Frame);
       expect([...light].filter((colour) => DARK_ONLY.has(colour))).toEqual([]);
-      expect(light.has("#1c1c1c") || light.has("#3a3a3a")).toBe(true);
+      expect(light.has("#24292f")).toBe(true);
 
       setup.renderer.emit("theme_mode", "dark");
       await setup.renderOnce();

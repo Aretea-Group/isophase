@@ -1051,12 +1051,25 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     }
   }
 
+  /**
+   * Whether pane [3] adds anything: not while [4] already shows the case facts.
+   *
+   * The Case tab and an alert from the queue both lead with them. Focusing [3] brings it back, so
+   * `3` never lands on a pane that is not there.
+   */
+  function caseFactsWanted(): boolean {
+    if (state.focus === 3) return true;
+    return state.mainSource === "run" && state.tab !== "case";
+  }
+
   /** Rows a pane has at the current terminal size; zero means it is not drawn (see `layout`). */
   function paneRows(pane: Focus): number {
-    const geometry = layout(renderer.width, renderer.terminalHeight);
+    const geometry = layout(renderer.width, renderer.terminalHeight, caseFactsWanted());
     if (pane === 1) return geometry.alertsHeight;
     if (pane === 2) return geometry.runsHeight;
-    if (pane === 3) return geometry.caseHeight;
+    // Asked of [3] before focus moves to it, when it may be standing aside for the Case tab: what
+    // matters is whether it would fit once focused, which brings it back (`caseFactsWanted`).
+    if (pane === 3) return layout(renderer.width, renderer.terminalHeight, true).caseHeight;
     return 1;
   }
 
@@ -1102,7 +1115,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       return;
     }
 
-    const geometry = layout(width, height);
+    const geometry = layout(width, height, caseFactsWanted());
     const { narrow, sidebarWidth } = geometry;
 
     sidebar.visible = true;

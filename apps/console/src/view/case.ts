@@ -30,7 +30,6 @@ import {
   incidentTime,
   lineText,
   plural,
-  severityTone,
   truncate,
   wrap,
   type Line,
@@ -224,7 +223,7 @@ function linkSpans(steps: Step[]): Span[] {
     if (group.length === 0) continue;
     if (spans.length > 0) spans.push({ text: " · ", tone: "dim" });
     spans.push({ text: group.map((step) => step.id).join(" "), tone: "accent" });
-    spans.push({ text: ` ${word}`, tone: "inconclusive" });
+    spans.push({ text: ` ${word}`, tone: "dim" });
   }
   spans.push({ text: " ▸", tone: "dim" });
   return spans;
@@ -246,13 +245,15 @@ export function leanTone(lean: Lean): Tone {
   }
 }
 
+/**
+ * The rule's severity, in body text.
+ *
+ * It was in severity colour, bold — so under a True positive two red words of different meaning
+ * sat a few lines apart. In the Case tab red is the call, a compromised entity or a failure.
+ */
 function severityWord(facts: AlertFacts | undefined): Span {
   const tag = facts?.severityTag.trim() ?? "";
-  return {
-    text: tag === "" ? "—" : tag,
-    tone: severityTone(facts?.severity ?? "Unknown") ?? "dim",
-    bold: true,
-  };
+  return { text: tag === "" ? "—" : tag, ...(tag === "" ? { tone: "dim" as const } : {}) };
 }
 
 /** Line 2 of the Alert row: severity, start time, tactic and technique; the tactic drops first. */
@@ -269,7 +270,8 @@ function alertLine2(result: RunResult, facts: AlertFacts | undefined, width: num
     const text = ` · ${when}${tail === "" ? "" : ` · ${tail}`}`;
     if (spansWidth(head) + text.length <= width) return [...head, { text }];
   }
-  return [...head, { text: truncate(` · ${when}`, width - spansWidth(head)) }];
+  // `truncate` trims, so the separator's leading space goes back on outside it.
+  return [...head, { text: ` ${truncate(`· ${when}`, width - spansWidth(head) - 1)}` }];
 }
 
 interface Entity {
@@ -428,17 +430,13 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
     const empty = counts["zero_rows"] ?? 0;
     const truncated = counts["truncated"] ?? 0;
     const line: Span[] = [{ text: plural(total, "check") }];
-    if (empty > 0)
-      line.push({ text: " · ", tone: "dim" }, { text: `${empty} empty`, tone: "inconclusive" });
+    if (empty > 0) line.push({ text: " · ", tone: "dim" }, { text: `${empty} empty`, tone: "dim" });
     line.push(
       { text: " · ", tone: "dim" },
       { text: `${failed} failed`, tone: failed > 0 ? "failed" : "dim" },
     );
     if (truncated > 0) {
-      line.push(
-        { text: " · ", tone: "dim" },
-        { text: `${truncated} truncated`, tone: "inconclusive" },
-      );
+      line.push({ text: " · ", tone: "dim" }, { text: `${truncated} truncated`, tone: "dim" });
     }
     rows.push(line);
   }
@@ -814,7 +812,7 @@ export function toCaseView(input: CaseInput): CaseView {
       steps.length > 0
         ? linkSpans(steps)
         : citationsOn
-          ? [{ text: "uncited", tone: "inconclusive" as const }]
+          ? [{ text: "uncited", tone: "dim" as const }]
           : undefined;
     const reserve = right === undefined ? 0 : spansWidth(right) + 1;
     const { lines } = clampText(stripCitations(raw), text, maxLines, reserve);
@@ -838,9 +836,9 @@ export function toCaseView(input: CaseInput): CaseView {
     const flipSteps: Step[] = [];
     for (const [at, item] of flips.entries()) {
       let status: Span[];
-      if (item.status === "not-checked") status = [{ text: "not checked", tone: "inconclusive" }];
+      if (item.status === "not-checked") status = [{ text: "not checked", tone: "dim" }];
       else if (item.cite === undefined || unresolved.has(item.cite)) {
-        status = [{ text: "not seen " }, { text: "uncited", tone: "inconclusive" }];
+        status = [{ text: "not seen " }, { text: "uncited", tone: "dim" }];
       } else {
         const step = resolve(item.cite);
         flipSteps.push(step);
@@ -854,22 +852,39 @@ export function toCaseView(input: CaseInput): CaseView {
                 { text: " ▸", tone: "dim" },
               ]
             : [
-                { text: `${word} `, tone: "inconclusive" },
+                { text: `${word} `, tone: "dim" },
                 { text: step.id, tone: "accent" },
                 { text: " ▸", tone: "dim" },
               ];
       }
-      const observation = truncate(item.expect, EXPECT_WIDTH);
+      // One row needs the full observation and status columns side by side. Narrower, the status
+      // drops under the observation: padded to a fixed column it ran past the pane edge and the
+      // terminal wrapped it to column 0 (live test, 100 columns).
+      // `width` is the text width the indent sits outside of, as in every Case row (D5: 68).
+      const sideBySide = width >= GUTTER + 2 + EXPECT_WIDTH + 2 + STATUS_WIDTH;
+      const observation = truncate(item.expect, sideBySide ? EXPECT_WIDTH : width - GUTTER - 2);
       const left: Span[] = [
         at === 0 ? label("WOULD FLIP", false) : blankGutter,
         { text: "· ", tone: "dim" },
         { text: observation },
       ];
-      const pad = Math.max(
-        2,
-        GUTTER + 2 + EXPECT_WIDTH + 2 + STATUS_WIDTH - spansWidth(left) - spansWidth(status),
-      );
-      flipLines.push([{ text: " ".repeat(INDENT) }, ...left, { text: " ".repeat(pad) }, ...status]);
+      if (sideBySide) {
+        const pad = Math.max(
+          2,
+          GUTTER + 2 + EXPECT_WIDTH + 2 + STATUS_WIDTH - spansWidth(left) - spansWidth(status),
+        );
+        flipLines.push([
+          { text: " ".repeat(INDENT) },
+          ...left,
+          { text: " ".repeat(pad) },
+          ...status,
+        ]);
+      } else {
+        flipLines.push(
+          [{ text: " ".repeat(INDENT) }, ...left],
+          [{ text: " ".repeat(INDENT) }, blankGutter, { text: "  " }, ...status],
+        );
+      }
     }
     rows.push({
       key: "flip",
@@ -981,7 +996,7 @@ function itemRows(
         : absent.length > 0
           ? undefined
           : context.citationsOn && context.markUncited
-            ? [{ text: "uncited", tone: "inconclusive" as const }]
+            ? [{ text: "uncited", tone: "dim" as const }]
             : undefined;
     const body = stripCitations(raw);
     const reserve = right === undefined ? 0 : spansWidth(right) + 1;
@@ -1001,7 +1016,7 @@ function itemRows(
         blankGutter,
         { text: "  " },
         { text: first.id, tone: "accent" },
-        { text: ` ${outcomeWord(first.outcome) ?? ""}`, tone: "inconclusive" },
+        { text: ` ${outcomeWord(first.outcome) ?? ""}`, tone: "dim" },
         {
           text: ` · ${window}${absent.length > 1 ? ` +${absent.length - 1} more` : ""}`,
           tone: "dim",

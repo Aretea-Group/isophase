@@ -119,11 +119,12 @@ when("PRD-15 AC1 — the tab strip", () => {
     const ui = await mount(join(FIXTURES, "runs"), join(FIXTURES, "traces"));
     try {
       expect(ui.frame()).toContain("CASE  ·  investigation  ·  raw ");
-      expect(ui.frame()).toContain("[3] Alert — 9f7f5623");
       const strip = ui.frame().split("\n")[2] ?? "";
       expect(strip).not.toMatch(/verdict|agent stream|activity|transcript/i);
       await ui.press("]");
       expect(ui.frame()).toContain("case  ·  INVESTIGATION  ·  raw");
+      // Pane [3] stands aside while the Case tab shows the same facts, and is back here.
+      expect(ui.frame()).toContain("[3] Alert — 9f7f5623");
       await ui.press("]");
       expect(ui.frame()).toContain("case  ·  investigation  ·  RAW");
       await ui.press("]");
@@ -1165,6 +1166,37 @@ describe("PRD-15 §12 A6 — a run written with entity roles", () => {
       expect(detail).toContain("host · affected");
       expect(detail).toContain("ip · source");
       expect(detail).not.toMatch(/compromised|attacker-controlled/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+when("Would flip on a narrow pane", () => {
+  /**
+   * Padded to a fixed status column, a row needs 68 columns; at a 100-column terminal the pane has
+   * about 54, and the status ran past the edge and wrapped to column 0 (live test, 2026-12-21).
+   */
+  test("the status drops under its observation instead of running off the pane", async () => {
+    const root = await mkdtemp(join(tmpdir(), "prd15-narrow-"));
+    const runId = "01a2f333-0000-7000-8000-0000000000dd";
+    const alertId = "cccccccc-3333-3333-3333-333333333333";
+    try {
+      await Bun.write(
+        join(root, "runs", `${runId}.json`),
+        JSON.stringify(phase3Run(runId, alertId)),
+      );
+      const ui = await mount(join(root, "runs"), join(root, "traces"), 100, 40);
+      try {
+        const rows = ui.frame().split("\n");
+        const at = rows.findIndex((text) => text.includes("a second host with the same command"));
+        expect(at).toBeGreaterThan(0);
+        expect(rows[at]).not.toContain("not seen");
+        // Under the observation, inside pane [4]'s border, not at the terminal's left edge.
+        expect(rows[at + 1]).toMatch(/│\s{10,}not seen q4 ▸\s*│$/);
+      } finally {
+        ui.stop();
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }

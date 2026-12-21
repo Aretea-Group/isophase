@@ -78,7 +78,8 @@ when("dashboard", () => {
     const output = frame();
 
     // "Alert", so only one thing on screen is called Case (PRD-15 D2).
-    expect(output).toContain("[3] Alert");
+    // The Case tab leads with the alert's facts, so pane [3] gives its rows to the run list.
+    expect(output).not.toContain("[3] Alert");
     expect(output).toContain("[2] Runs");
     expect(output).toContain("SOC ANALYST CONSOLE");
     expect(output).toContain("read-only");
@@ -93,7 +94,11 @@ when("dashboard", () => {
     expect(output).toContain("MED");
     expect(output).toContain("2021-10-23");
     expect(output).toContain("SOC-FW-RDP");
-    expect(output).toContain("CredentialAccess");
+    // The full tactic list lives in pane [3], which `3` brings back over the Case tab.
+    setup.mockInput.pressKey("3");
+    await setup.renderOnce();
+    expect(frame()).toContain("[3] Alert");
+    expect(frame()).toContain("CredentialAccess");
 
     // Pane [1] is the alert queue since PRD-5 §7. The title carries the un-run count rather than
     // claiming the pane holds only un-run alerts, which it does not.

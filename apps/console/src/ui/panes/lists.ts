@@ -161,7 +161,9 @@ export function runRows(
       [
         marker(isSelected),
         { text: `${row.glyph} `, tone: runStateTone(row.state) },
-        { text: `${severity} `, tone: severityTone(facts?.severity ?? "Unknown") },
+        // Neutral here, unlike the queue: in a run list the verdict is the column read down, and a
+        // red HIGH beside a red TP on most rows left nothing standing out (live test).
+        { text: `${severity} `, tone: "label" },
         { text: pad(truncate(row.label, room), room), bold: isSelected },
         { text: model === "" ? "" : ` ${model}`, tone: "dim" },
         {
