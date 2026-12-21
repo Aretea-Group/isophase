@@ -367,10 +367,16 @@ when("tabs", () => {
     expect(output).toContain("INVESTIGATION");
     expect(output).toContain("get_security_schema");
     expect(output).toContain("SecurityEvent");
-    expect(output).toContain("submitted — True positive");
+    // Reasoning wraps to three lines a turn, so the submission sits below the first screen: walk
+    // the selection down to it, as an analyst would.
+    setup.mockInput.pressKey("4");
+    for (let step = 0; step < 11; step += 1) setup.mockInput.pressKey("j");
+    await setup.renderOnce();
+    const end = frame();
+    expect(end).toContain("submitted — True positive");
     // Turns, tokens and cost on one footer line; no step row carries a cost.
-    expect(output).toMatch(/turns · 11 calls ·/);
-    expect(output.split("\n").filter((line) => line.includes("$"))).toHaveLength(1);
+    expect(end).toMatch(/turns · 11 calls ·/);
+    expect(end.split("\n").filter((line) => line.includes("$"))).toHaveLength(1);
     unmount(setup, app);
   });
 

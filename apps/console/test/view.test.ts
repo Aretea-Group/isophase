@@ -443,6 +443,33 @@ describe("the Investigation tab (PRD-15 D4)", () => {
     expect(linesText(fixtureql.lines)).not.toContain("[any time]");
   });
 
+  test("a turn's reasoning wraps inside the pane, three lines at most, cut with …", () => {
+    const thought = Array.from({ length: 60 }, (_, at) => `word${at}`).join(" ");
+    const short = { ...traceWith({ query: "SecurityEvent" }) };
+    const index: TraceIndex = {
+      ...short,
+      turns: [
+        { index: 1, at: "2026-08-19T09:00:01.000Z", thinkingPreview: `**Plan**\n${thought}` },
+      ],
+    };
+    const width = 60;
+    const view = toInvestigationView({
+      index,
+      width,
+      selected: 0,
+      cited: new Set(),
+      submitted: false,
+    });
+    const reasoning = view.lines.map(lineText).slice(0, 3);
+    expect(reasoning[0]).toStartWith(" ┄ turn 1 · Plan word0");
+    for (const line of reasoning) expect(line.length).toBeLessThanOrEqual(width);
+    expect(reasoning[2]).toEndWith("…");
+    // Continuation lines hang under the reasoning, not under the turn number.
+    expect(reasoning[1]).toStartWith(" ".repeat(" ┄ turn 1 · ".length));
+    // The fourth line is the step itself: nothing past three lines of reasoning.
+    expect(view.stepLine[0]).toBe(3);
+  });
+
   test("renders missing trace arguments as empty text", () => {
     const call = traceWith(undefined).toolCalls[0]!;
     expect(callArgsText(stepActivityRow(call))).toBe("");

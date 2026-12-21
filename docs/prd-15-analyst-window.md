@@ -1359,6 +1359,11 @@ inconclusive draws asked an open question.
   the KQL, and `tablesRead` read no table from a parenthesised `union (T | …), (…)` leg. Both are
   fixed; re-measured, the second pilot reads 47%, not 35%, so the revision, not the fix, cleared
   the gate.
+- **A5 — 2026-12-21 — reasoning wraps to three lines a turn.** From the live test: on a narrow
+  pane the one dim reasoning line per turn (D4) ran out at the pane edge after a few words. It now
+  wraps inside the pane, hanging under the first word, and is cut with `…` after three lines.
+  Wrapping it in full would bury the steps — across the live-test runs the median thought is 450
+  characters and the longest 2,855 — and the Raw tab keeps every word.
 - **A6 — 2026-12-21 — entities carry a role, not a verdict.** From the live test: "Can we really say
   this as a level 1 agent?" Asked, the maintainer chose roles. A triage of a dozen queries does not
   establish compromise, and the label outran the call it sat under: "COMPROMISED" in red on a run
