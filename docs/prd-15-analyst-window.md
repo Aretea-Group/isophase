@@ -854,6 +854,7 @@ this run's own calls.
   and `packages/contracts/src/analyst.ts:12` are updated to the ADR 018 reading.
 - Looked at, absence lines and `uncited` stay in the window. The full form adds a Looked at
   line; the brief form does not, because its 1,000 characters go to the call and its reasons.
+  → built in Phase 3, with the comment's other new fields (2026-12-21, §12 A3).
 - `defangSummary` covers every published field.
 - The forbidden-word test gains "Not malicious".
 
@@ -922,7 +923,7 @@ This phase may merge on its own.
 - connects the Case tab to the live data;
 - adds `compromisedEntities` and the `Scenario` schema;
 - adds the D14 columns;
-- extends the comment with the new fields.
+- extends the comment with the new fields, and adds the full form's Looked at line (§12 A3).
 
 *Exit:* AC13–AC16 green and `bun run check` green.
 
@@ -1077,7 +1078,7 @@ arm B.
 - [x] **AC7** — Given runs at 35, 40, 41, 59 and 60%, When the console and `evaluate` classify them,
       Then both give the same band for each. _(test: unit)_
       _(evidence: apps/console/test/view.test.ts:50 · bun test apps/console/test/view.test.ts -t AC7 · 2026-12-21)_
-- [ ] **AC8** — Given every completed summary in the local corpus, When each is rendered for a
+- [x] **AC8** — Given every completed summary in the local corpus, When each is rendered for a
       Defender incident, Then every body:
       - is at most 1,000 characters;
       - keeps, within their caps, every never-dropped part the summary can supply (the Compromised
@@ -1086,11 +1087,13 @@ arm B.
       - uses only paragraphs separated by blank lines;
       - is byte-identical when `tpPercent`/`fpPercent` change within the band and when `impact`
         changes, and contains no `% true positive` opener and no `Impact:` line;
-      - contains no citation token and no forbidden word, and keeps the "status and classification
-        are unchanged" disclaimer;
+      - contains no citation token ~~and no forbidden word~~, and keeps the "status and
+        classification are unchanged" disclaimer; → the forbidden-word check applies to the text
+        the renderer writes, not to the agent's own words it quotes (2026-12-21, §12 A2);
       - makes no claim about queries.
 
       The command prints the count and zero failures. _(test: integration, the local run corpus)_
+      _(evidence: scripts/comment-corpus.ts · bun scripts/comment-corpus.ts → 1156 rendered, 0 failures · 2026-12-21)_
 - [ ] **AC9** — Given a faux-model investigation, When it runs two successful queries, one failing
       query and one web fetch, Then:
       - the results the model receives begin `[q1]`, `[q2]` and `[w1]`;
@@ -1295,3 +1298,15 @@ arm B.
   - A live run, or a run without a submission, keeps today's rule colour.
   - The label still carries the meaning, so colour never stands alone (PRD-3 §9.8).
   - This adds to D3. It falsifies no existing promise.
+- **A2 — 2026-12-21 — AC8's forbidden-word check reads only the renderer's own text.** Asked for
+  after Phase 1 found two stored summaries in which the agent itself wrote "determination" ("…has
+  no threat name, determination, or remediation result"): "yes, only check renderer text".
+  - The words the renderer writes — the call line, the labels, the closing line — must contain no
+    forbidden word. Agent text quoted in the comment is not rewritten.
+  - The fence this protects is PRD-10 §3: the comment never states a Defender classification,
+    status or determination. Quoting the agent's sentence does neither.
+  - Falsifies AC8's "no forbidden word" bullet, struck through in place.
+- **A3 — 2026-12-21 — the full comment form's Looked at line moves to Phase 3.** Asked for at the
+  same time: "do Looked at in Phase 3". The comment code receives only the summary in Phase 1;
+  Phase 3 extends it with the new fields and this line together. §4.3 "Comment" and Phase 3's list
+  say so.

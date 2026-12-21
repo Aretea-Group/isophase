@@ -65,6 +65,20 @@ export function cleanCutOf(paragraph: string, source: string): boolean {
   );
 }
 
+/**
+ * The words the renderer wrote itself (PRD-15 §12 A2): the marker, the call line, the closing line
+ * and each paragraph's label. The agent's own sentences, which the comment quotes, are left out —
+ * the forbidden-word fence is about the comment never stating a classification, and quoting the
+ * agent's "…has no threat name, determination, or remediation result" does not.
+ */
+export function rendererText(body: string): string {
+  const paragraphs = body.split("\n\n");
+  const middle = paragraphs
+    .slice(2, -1)
+    .map((paragraph) => /^[A-Z][A-Za-z ]*: /.exec(paragraph)?.[0] ?? "");
+  return [paragraphs[0] ?? "", paragraphs[1] ?? "", ...middle, paragraphs.at(-1) ?? ""].join("\n");
+}
+
 /** Every AC8 rule `body` breaks, by name. Empty when it passes. */
 export function checkSummary(alertId: string, summary: Summary): string[] {
   const failures: string[] = [];
@@ -150,7 +164,8 @@ export function checkSummary(alertId: string, summary: Summary): string[] {
 
   // No citation token, no forbidden word, and no claim about queries.
   if (new RegExp(CITATION_TOKEN.source).test(body)) fail("citation token");
-  for (const word of FORBIDDEN) if (body.includes(word)) fail(`forbidden word "${word}"`);
+  const own = rendererText(body);
+  for (const word of FORBIDDEN) if (own.includes(word)) fail(`forbidden word "${word}"`);
   if (/quer/i.test(closing) || body.includes("in the run artifact")) fail("claim about queries");
 
   return [...new Set(failures)];

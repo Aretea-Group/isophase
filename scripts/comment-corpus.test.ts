@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { checkSummary, cleanCutOf } from "./comment-corpus.ts";
+import { checkSummary, rendererText, cleanCutOf } from "./comment-corpus.ts";
 
 /**
  * The AC8 corpus checker's own rules (PRD-15 AC8). The corpus itself is local and never committed,
@@ -34,9 +34,17 @@ describe("comment-corpus", () => {
     expect(checkSummary("alert-1", { ...SUMMARY, tpPercent: 90, fpPercent: 10 })).toEqual([]);
   });
 
-  test("a forbidden word anywhere in the body is reported", () => {
+  test("a forbidden word in the agent's own text is quoted, not reported (PRD-15 §12 A2)", () => {
     expect(
       checkSummary("alert-1", { ...SUMMARY, fpReason: "The alert has no determination." }),
-    ).toEqual(['forbidden word "determination"']);
+    ).toEqual([]);
+  });
+
+  test("a forbidden word the renderer writes itself is in the text checked", () => {
+    const own = rendererText(
+      "[marker]\n\nAgent's assessment: TruePositive\n\nWhy: determination\n\nclosing",
+    );
+    expect(own).toContain("TruePositive");
+    expect(own).not.toContain("determination");
   });
 });
