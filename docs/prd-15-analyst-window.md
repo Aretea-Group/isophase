@@ -963,30 +963,31 @@ arm B.
 
 ## 8. Legacy removal checklist
 
-- [ ] The Agent stream and Activity tabs. `streamBody` and `activityBody` merge into the
+- [x] The Agent stream and Activity tabs. `streamBody` and `activityBody` merge into the
       Investigation body, and the Stream-only `F` sticky-scroll toggle goes with them.
-- [ ] The 30–70 `verdictBand` and its stale docstring.
-- [ ] The TP/FP likelihood bar in `verdictHead`; `TP n%` in the run list (`ui/panes/lists.ts:154`);
+- [x] The 30–70 `verdictBand` and its stale docstring.
+- [x] The TP/FP likelihood bar in `verdictHead`; `TP n%` in the run list (`ui/panes/lists.ts:154`);
       `TP n / FP m` on the submit row (`view/activity.ts:98`).
-- [ ] The dead `resultRows` (`ui/panes/lists.ts:184-214`), which also shows TP% and impact.
-- [ ] The help overlay's IMPACT section (`ui/app.ts:301-311`).
-- [ ] "For / Against" heading the verdict.
-- [ ] `renderFindings`' percentage opener, `Impact:` line and "Supporting a true/false positive:"
+- [x] The dead `resultRows` (`ui/panes/lists.ts:184-214`), which also shows TP% and impact.
+- [x] The help overlay's IMPACT section (`ui/app.ts:301-311`).
+- [x] "For / Against" heading the verdict.
+- [x] `renderFindings`' percentage opener, `Impact:` line and "Supporting a true/false positive:"
       lines.
-- [ ] `renderBrief`'s percentage-and-impact opener, its false closing line and its mid-sentence
+- [x] `renderBrief`'s percentage-and-impact opener, its false closing line and its mid-sentence
       clip.
-- [ ] The docstrings at `publish.ts:28` and `packages/contracts/src/analyst.ts:12`.
-- [ ] The `verdictHead` docstring, made true.
-- [ ] The progress text "Activity and Stream follow this live".
-- [ ] Pane [3]'s "Case" title.
+- [x] The docstrings at `publish.ts:28` and `packages/contracts/src/analyst.ts:12`.
+- [x] The `verdictHead` docstring, made true.
+- [x] The progress text "Activity and Stream follow this live".
+- [x] Pane [3]'s "Case" title.
 
 ## 9. Acceptance criteria
 
-- [ ] **AC1** — Given the captured bob.jones run with its trace, When the console opens it, Then the
+- [x] **AC1** — Given the captured bob.jones run with its trace, When the console opens it, Then the
       tab strip shows exactly Case · Investigation · Raw, `[`/`]` cycles through all three, and pane
       [3] is titled "Alert". _(test: e2e, OpenTUI test renderer, fixture captured from
       `.data/bench-prd13/arm-b`)_
-- [ ] **AC2** — Given that run at 120×32, When the Case tab renders, Then the first screen shows
+      _(evidence: apps/console/test/prd15.test.ts:117 · bun test apps/console/test/prd15.test.ts -t "PRD-15 AC1 " · 2026-12-21)_
+- [x] **AC2** — Given that run at 120×32, When the Case tab renders, Then the first screen shows
       all of these:
       - the alert facts with `rule severity MED`;
       - the asset and the alert's entities;
@@ -1008,7 +1009,8 @@ arm B.
         `citations`.
 
       _(test: e2e, OpenTUI test renderer)_
-- [ ] **AC3** — Given the hand-written maximum-length run, When the Case tab renders at 120×32, Then
+      _(evidence: apps/console/test/prd15.test.ts:139 · bun test apps/console/test/prd15.test.ts -t "PRD-15 AC2 " · 2026-12-21)_
+- [x] **AC3** — Given the hand-written maximum-length run, When the Case tab renders at 120×32, Then
       the D3 first-screen block fits in the 26 body rows with no field cut mid-word, and every
       row, the label gutter included, is within 68 columns:
       - Entities stop at 3 lines ending in "+k more".
@@ -1034,7 +1036,8 @@ arm B.
       Looked at then takes 3 lines, and the block fills the 26 rows exactly.
 
       _(test: e2e, OpenTUI test renderer)_
-- [ ] **AC4** — Given the captured run, When the Investigation tab renders, Then:
+      _(evidence: apps/console/test/prd15.test.ts:273 · bun test apps/console/test/prd15.test.ts -t "PRD-15 AC3" · 2026-12-21)_
+- [x] **AC4** — Given the captured run, When the Investigation tab renders, Then:
       - there is one row per call (13);
       - no query step's "asked" line is blank;
       - the 11 query steps have 11 distinct "asked" lines, and step 12's reads
@@ -1048,7 +1051,8 @@ arm B.
       - ⏎ on a step shows its KQL and result.
 
       _(test: e2e, OpenTUI test renderer)_
-- [ ] **AC5** — Given a new-format trace (carrying `query_step` events) appended live, When it gains a
+      _(evidence: apps/console/test/prd15.test.ts:412 · bun test apps/console/test/prd15.test.ts -t "PRD-15 AC4" · 2026-12-21)_
+- [x] **AC5** — Given a new-format trace (carrying `query_step` events) appended live, When it gains a
       running call, then a completed `count()` returning 0, then a failed query, Then the rows read
       `running` → `empty`, and the failed query shows its error class taken from its `query_step`
       event.
@@ -1059,7 +1063,8 @@ arm B.
         line 2 counts the one empty and the one failed check, and "Why the alert fired" is expanded.
 
       _(test: e2e, OpenTUI test renderer)_
-- [ ] **AC6** — Given a faux-model investigation over FixtureQL, When the model makes four calls:
+      _(evidence: apps/console/test/prd15.test.ts:502 · bun test apps/console/test/prd15.test.ts -t "PRD-15 AC5" · 2026-12-21)_
+- [x] **AC6** — Given a faux-model investigation over FixtureQL, When the model makes four calls:
       - a `count()` that matches nothing;
       - a query that returns rows;
       - a query the engine rejects;
@@ -1068,8 +1073,10 @@ arm B.
       Then the trace carries one `query_step` event per call, with outcomes `zero_rows`, `ok`, the
       engine error's class and `tool_argument`. `promptHash` is unchanged.
       _(test: integration, mocks the model)_
-- [ ] **AC7** — Given runs at 35, 40, 41, 59 and 60%, When the console and `evaluate` classify them,
+      _(evidence: apps/investigator/test/query-step-trace.test.ts:58 · bun test apps/investigator/test/query-step-trace.test.ts · 2026-12-21)_
+- [x] **AC7** — Given runs at 35, 40, 41, 59 and 60%, When the console and `evaluate` classify them,
       Then both give the same band for each. _(test: unit)_
+      _(evidence: apps/console/test/view.test.ts:50 · bun test apps/console/test/view.test.ts -t AC7 · 2026-12-21)_
 - [ ] **AC8** — Given every completed summary in the local corpus, When each is rendered for a
       Defender incident, Then every body:
       - is at most 1,000 characters;
@@ -1172,12 +1179,13 @@ arm B.
       _(test: live, the Defender test tenant)_
 - [ ] **AC18** — Given the D15 harm check, When arm B is compared with arm A, Then no member is
       worse after Holm. §6 records the rest. _(test: live, model of record)_
-- [ ] **AC19** — Given the hand-written maximum-length run with 9 cited queries and no trace, When
+- [x] **AC19** — Given the hand-written maximum-length run with 9 cited queries and no trace, When
       the Case tab is focused and ⏎ is pressed on the first Found item, Then the detail shows the
       item's full 500 characters, then the cited query's purpose and KQL from `citedQueries`, and
       esc returns. A link to the 9th cited query reads "not kept". With pane [1] focused instead,
       ⏎ and `g` do not act on the Case tab. _(test: e2e, OpenTUI test renderer)_
-- [ ] **AC20** — Given the digest function and a case list, When each query is digested, Then each
+      _(evidence: apps/console/test/prd15.test.ts:642 · bun test apps/console/test/prd15.test.ts -t "PRD-15 AC19" · 2026-12-21)_
+- [x] **AC20** — Given the digest function and a case list, When each query is digested, Then each
       line matches its expected text exactly. The case list covers:
       - a within-day window;
       - a whole day with an exclusive `00:00` end;
@@ -1204,12 +1212,14 @@ arm B.
       - a tabular `let`, `dynamic(…)`, `union`, and non-KQL text, each falling back to raw text.
 
       The 11 query steps of the captured run are in the list too. _(test: unit)_
-- [ ] **AC22** — Given the classifier, When it classifies a successful `summarize` without `by`
+      _(evidence: apps/console/test/digest.test.ts:18 · bun test apps/console/test/digest.test.ts · 2026-12-21)_
+- [x] **AC22** — Given the classifier, When it classifies a successful `summarize` without `by`
       whose one row is `[0, [], [], null]`, Then the class is `zero_rows`. A row `[0, ["a"]]` stays
       `ok`, and a `summarize … by` with one zero row stays `ok`. Re-classifying the stored corpus
       moves only `ok` to `zero_rows`, and the command prints the count. _(test: unit, plus the
       corpus command)_
-- [ ] **AC21** — Given a trace whose alert entities include:
+      _(evidence: packages/contracts/test/query-outcomes.test.ts:16 · bun test packages/contracts/test/query-outcomes.test.ts; bun scripts/query-outcomes.ts --reclassify .data/bench-prd13/arm-b · 2026-12-21)_
+- [x] **AC21** — Given a trace whose alert entities include:
       - one value no query literal names;
       - one named only in a different case;
       - `bob.jones@corp.com`, named by the literal `"bob.jones"`;
@@ -1228,6 +1238,7 @@ arm B.
       - a run with none of these sources omits Looked at.
 
       _(test: e2e, OpenTUI test renderer)_
+      _(evidence: apps/console/test/prd15.test.ts:680 · bun test apps/console/test/prd15.test.ts -t "PRD-15 AC21" · 2026-12-21)_
 
 ## 10. Open questions
 
