@@ -45,7 +45,7 @@ artifact and `evaluate`'s scoring unchanged (PRD-15 D3, D6, D9). The bands are o
   optional; it states uncertainty rather than an action; and its presence is reported, not scored
   (PRD-15 D10).
 - `entities` (≤8, each with a state). `attacker-controlled` marks the actor's own infrastructure
-  and is never a compromise.
+  and is never a compromise. *Since the amendment below, each carries a role instead.*
 - `benignBasis`, required at or below the false-positive bound. TypeBox cannot express the
   condition, so the submit tool checks it beside the sum-to-100 rule and throws: one correctable
   resubmission, not a lost run. `nothing-found` exists so a call that rests only on finding nothing
@@ -143,4 +143,6 @@ PRD-15 §12 A6 replaces the entity `state` (`compromised`, `targeted-only`, `att
 `clean`, `unknown`) with a `role` (`affected`, `source`, `involved`, `unknown`), defined once in
 `@soc/contracts`. A first-line triage reports what part an entity played in the logs, not whether
 it was compromised; the published comment's Compromised line becomes an Affected line. Older
-artifacts are read through `entityRole`, so none becomes unreadable.
+artifacts are read through `entityRole`, so none becomes unreadable. The prompt and submission
+hashes moved, so runs written since are a new condition, and the harm check above has not been
+re-run on it (roadmap §15).
