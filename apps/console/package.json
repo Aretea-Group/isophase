@@ -10,7 +10,7 @@
     "start": "bun src/index.ts"
   },
   "dependencies": {
-    "@opentui/core": "0.9.17",
+    "@opentui/core": "0.9.19",
     "@soc/contracts": "workspace:*",
     "@soc/investigator": "workspace:*",
     "@soc/sentinel-client": "workspace:*",
