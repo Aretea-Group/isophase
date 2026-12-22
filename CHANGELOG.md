@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/Aretea-Group/isophase/compare/v1.2.0...v1.2.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** clear the nine open advisories; take Dependabot's tool bumps, without Pi ([8e0ed57](https://github.com/Aretea-Group/isophase/commit/8e0ed57913c908b231d7459288611f22f0508a58))
+* **deps:** clear the nine open advisories; tool bumps without Pi ([dcd03cc](https://github.com/Aretea-Group/isophase/commit/dcd03cce74e6b89376164ad89a2106543d227967))
+
 ## [1.2.0](https://github.com/Aretea-Group/isophase/compare/v1.1.0...v1.2.0) (2026-12-22)
 
 
