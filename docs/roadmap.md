@@ -48,10 +48,12 @@ The order:
       flag that stays off by default.*
    3. §1 verdict read-back from Defender, which gives an agreement rate on unscored live runs and the
       Benign Positive rate.
-   4. §5's renderer-only layout rework, informed by the study.
+   4. ~~§5's renderer-only layout rework, informed by the study.~~ *Delivered by PRD-15 (ADR 018),
+      2026-12-22, in 1.2.0, ahead of the study; the study is still open (§5).*
    5. The §14 ADR and licence check, so the pilot is ready when 2.0 lands.
-4. **2.0: one schema change.** §5's timeline, enumerated hypotheses, evidence references and
-   classification, and §14's linked-alerts field if wanted, all in one release with one re-baseline.
+4. **2.0: one schema change.** §5's timeline, enumerated hypotheses and classification, and §14's
+   linked-alerts field if wanted, all in one release with one re-baseline. Evidence references
+   shipped additively as a 1.x minor (PRD-15, 1.2.0).
    If the study and the Benign Positive rate do not support a verdict change, the fields can ship as
    a 1.x minor instead and 2.0 has no technical trigger.
 5. **After 2.0.**
@@ -269,6 +271,8 @@ Potential capabilities:
   `solarigate_beacon_umbrella_CL`" cannot get from that claim to the query that produced it — the
   KQL is two levels away in the Activity tab with nothing linking them. Carrying the `toolCallId`
   per evidence item would make the link real. This is the capability competing products lead with.
+  **Delivered by PRD-15** (ADR 018 §3–§4), 2026-12-22: results lead with `[qN]`/`[wN]`, evidence
+  cites them, and the artifact keeps up to eight cited queries' text, so untraced runs link too.
 * **An incident timeline.** Every ground-truth scenario is a sequence — `session.start →
   privilege.grant → api_token.create → mfa.factor.deactivate`, four minutes — and `whatHappened` is
   prose that happens to contain the times. Reconstructing a timeline is a core T2 artefact, and the
@@ -283,9 +287,19 @@ Potential capabilities:
   is still missing is the *agent's* ability to reach one — `InvestigationSummarySchema` remains
   TP/FP — and that is what this item is about. Write-back itself is no longer blocked: PRD-10 §4.1
   D5 publishes findings as an additive comment and deliberately sets no classification.
+  **Expressible since PRD-15** (ADR 018 §2): a benign call carries a `benignBasis`, and
+  `authorised-activity` reads "Benign positive — authorised activity" in the window and the
+  comment (`rule-misfire` reads False positive, `nothing-found` Likely benign). Scoring it as a
+  class is still the 2.0 change.
 * **Alternative hypotheses, enumerated.** `fpReason` is a strong partial — it is already more than
   the shipping AI-SOC products expose — but the published evaluation checklists ask for hypotheses
   listed individually with the evidence that rejected each.
+* **Impact you can trust.** On the two read-only AWS false-positive scenarios 23 of 24 draws report
+  impact other than `none`. PRD-15 stopped showing `impact` in the window and the comment but left
+  the field, its prompt text and its scoring as they were. Fixing it is open.
+* **Retire `tpReason`/`fpReason`, merge `keyEvidence` and `researchDone`.** PRD-15 only reworded
+  them (its D9) and added Why, Against and Would flip beside them. Folding the old fields in is
+  the second stage of the contract, and moves the hashes again.
 
 **Rework the analyst-facing output.** *Priority, 2026-12-12.* This comes before any schema change.
 Review the current console screen and the published comment with Tier 1 and Tier 2 analysts on a
@@ -293,11 +307,16 @@ few representative cases. Prototype a summary that makes the verdict, impact, su
 uncertainty and next action easy to find, with the full timeline and query detail available on
 demand. Commit to a layout only if analysts make the right decision faster than with the current
 output. This is the user evidence the four items above should be judged against.
+**Built by PRD-15** (ADR 018), 2026-12-22, without the study: the Case, Investigation and Raw tabs
+and a comment that states the call in words. The analyst study is still open, and its result can
+reshape the layout without moving a hash.
 
 One tension for its PRD to settle: "next action" was a field once. ADR 005 §1 replaced `nextAction`
 with `researchDone` because nothing scored it, it sat next to the remediation plan PRD-2 excludes,
 and it overran its length limit in a live run. PRD-10 §3 also fences recommended actions out of the
-published comment. Bringing it back means answering all four.
+published comment. Bringing it back means answering all four. *Settled by PRD-15* (ADR 018 §2):
+`openQuestion { ask, who }` asks for a fact, never a remediation, and its presence is reported, not
+scored.
 
 Two constraints for the redesign. The Defender comment is capped at 1,000 characters, so the comment
 is always the brief rendering, and new fields can only reach the console. Most of this section can
@@ -325,6 +344,9 @@ it.
 Not delivered here, and still open: **promoting analyst context to memory**, so the next
 investigation of a related alert starts with it. That is **§1 Case Memory**, and the durable half of
 **§2 Human Feedback**. This item was the surface; those two remain the substance.
+
+Also open: **queue sorting and routing.** The Phishing Triage Agent trial (arXiv 2511.13860)
+credits most of its speed gain to routing alerts, not to the verdict. PRD-15 §3 left it here.
 
 ### 7. Evaluation at Scale
 
@@ -635,8 +657,9 @@ call and failures, hid the duplicate pane [3] and fixed the narrow layouts. Stil
   flip are the candidates to collapse.
 * **Display caps belong to the view.** The tight length caps that exist only so text fits the Case
   tab (`wouldFlip[].expect` ≤36, `openQuestion.ask` ≤85) cause most of PRD-15's extra submit
-  rejections (§6 of the PRD: 6.0 a run against 1.3). Loosen them in the contract and clamp in the
-  view, then re-run the harm check (it also covers A6, which has not been re-measured).
+  rejections (ADR 018, Consequences: 6.0 a run against 1.3). Loosen them in the contract and
+  clamp in the view, then re-run the harm check (it also covers A6, which has not been
+  re-measured).
 * **Empty sections.** Would flip and Still open are often empty on real runs (0.7 items a draw,
   and no open question on any of the 8 inconclusive draws). Decide whether that is a prompt problem
   or a display one: hide a section with nothing to say, or ask the agent harder.
