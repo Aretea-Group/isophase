@@ -47,8 +47,8 @@
   },
   "dependencies": {
     "@azure/identity": "4.14.1",
-    "@earendil-works/pi-agent-core": "1.1.0",
-    "@earendil-works/pi-ai": "1.1.0",
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
     "@opentui/core": "0.9.19",
     "@t3-oss/env-core": "0.13.11",
     "zod": "4.6.7"
