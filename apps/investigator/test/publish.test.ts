@@ -796,7 +796,8 @@ describe("PRD-15 §12 A3 — the full form's Case sections and its Looked at lin
       [
         "Agent's assessment: likely benign — nothing malicious found",
         "Entities:\n- win11a (affected)\n- 188.21.237.101 (source)\n- srv-dc01 (involved)\n- jliu (unknown)",
-        "Looked at:\n- cited only: any time, 22:45–01:00\n- 10 checks · 1 empty · 2 failed",
+        // One line per source the cited queries read (§12 A7), then the run's totals.
+        "Looked at:\n- cited: SecurityEvent: 1 check · 22:45–01:00 · 1 empty\n- cited: CrowdStrikeDetections: 1 check · any time\n- 10 checks · 1 empty · 2 failed in all",
         "Why: Limited benign uncertainty remains.",
         "Against: Observed malicious activity.",
         "Would flip:\n- shadow deletes elsewhere (not checked)\n- srv-dc01 logon events (not seen)",
@@ -816,12 +817,13 @@ describe("PRD-15 §12 A3 — the full form's Case sections and its Looked at lin
 
   test("without an alert time every window carries its date; each line is omitted without its source", () => {
     const dated = renderFindings(SUMMARY_15, { ...FACTS, alert: {} });
-    expect(dated).toContain("- cited only: any time, Dec 11 22:45–01:00");
+    expect(dated).toContain("- cited: SecurityEvent: 1 check · Dec 11 22:45–01:00 · 1 empty");
+    // Alone, the totals are the whole of Looked at: no "in all".
     expect(renderFindings(SUMMARY_15, { queryOutcomes: FACTS.queryOutcomes })).toContain(
       "Looked at:\n- 10 checks · 1 empty · 2 failed\n\n",
     );
     expect(renderFindings(SUMMARY_15, { citedQueries: FACTS.citedQueries })).toContain(
-      "Looked at:\n- cited only: any time, 22:45–01:00\n\n".replace("22:45", "Dec 11 22:45"),
+      "Looked at:\n- cited: SecurityEvent: 1 check · Dec 11 22:45–01:00 · 1 empty\n- cited: CrowdStrikeDetections: 1 check · any time\n\n",
     );
     expect(renderFindings(SUMMARY_15)).not.toContain("Looked at");
     // A summary from before Phase 2 renders none of the new sections.

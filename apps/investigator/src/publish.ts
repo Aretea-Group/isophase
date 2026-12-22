@@ -7,7 +7,8 @@ import {
   bandOf,
   checkCounts,
   INCIDENT_COMMENT_MAX_CHARS,
-  lookedAtWindows,
+  coverageText,
+  lookedAtBySource,
   stripCitations,
 } from "@soc/contracts";
 import { markedBody, type FindingsPublisher } from "@soc/sentinel-client";
@@ -194,25 +195,32 @@ function list(label: string, items: readonly string[]): string[] {
 }
 
 /**
- * Looked at from what the result holds — no trace reaches the comment (PRD-15 D17, §12 A3).
+ * Looked at from what the result holds — no trace reaches the comment (PRD-15 D17, §12 A3, A7).
  *
- * Line 1 is the windows of the cited queries, by the shared window formatter, led by `cited only: `
- * because the result keeps only the cited calls. Line 2 is the artifact's own `queryOutcomes`.
- * Either is omitted when its source is absent.
+ * One line per source the cited queries read, by the shared rule, each `cited: ` because the result
+ * keeps only the cited calls; then the run's totals from its own `queryOutcomes`. Either is omitted
+ * when its input is absent.
  */
 function lookedAtLines(facts: CommentFacts): string[] {
   const alertDay = alertDayOf(facts.alert?.startTimeUtc, facts.alert?.timeGenerated);
   const cited = (facts.citedQueries ?? []).flatMap((entry) =>
     entry.id.startsWith("q") && entry.kql !== undefined
-      ? [{ kql: entry.kql, ...(entry.outcome === undefined ? {} : { outcome: entry.outcome }) }]
+      ? [
+          {
+            kql: entry.kql,
+            ...(entry.outcome === undefined ? {} : { outcome: entry.outcome }),
+            ...(entry.source === undefined ? {} : { source: entry.source }),
+          },
+        ]
       : [],
   );
-  const windows = lookedAtWindows(cited, alertDay);
   const counts = checkCounts(facts.queryOutcomes ?? {});
-  return [
-    ...(windows.length === 0 ? [] : [`cited only: ${windows.join(", ")}`]),
-    ...(counts === undefined ? [] : [counts]),
-  ];
+  const sources = lookedAtBySource(cited, alertDay).map(
+    (coverage) => `cited: ${coverage.source}: ${coverageText(coverage)}`,
+  );
+  // "in all" only beside source lines it adds up; alone, the totals are the whole of it.
+  const totals = counts === undefined ? [] : [sources.length > 0 ? `${counts} in all` : counts];
+  return [...sources, ...totals];
 }
 
 /**

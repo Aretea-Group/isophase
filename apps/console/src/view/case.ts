@@ -14,7 +14,10 @@ import {
   entityRole,
   citationIds,
   isFailure,
-  lookedAtWindows,
+  checkCounts,
+  coverageText,
+  lookedAtBySource,
+  type LookedAtSource,
   queryArgument,
   stripCitations,
   type Lean,
@@ -367,7 +370,61 @@ function names(literals: string[], value: string): boolean {
   });
 }
 
-/** Looked at (D17): the windows queried, the check counts, and any entity no query names. */
+/** Looked at's lines on the Case tab, the "not queried" line included (D3, §12 A7). */
+const LOOKED_AT_ROWS = 3;
+/** A source's name column, past which a table name is cut. */
+const SOURCE_NAME_WIDTH = 22;
+
+/**
+ * One source on one line: name, checks, span, then empty, failed and truncated (§12 A7). The span
+ * is cut first when the line is too wide, because the counts are what the line is for.
+ */
+function sourceSpans(coverage: LookedAtSource, nameWidth: number, width: number): Span[] {
+  const checks = `  ${plural(coverage.checks, "check")}`;
+  // Most telling first: the line drops from the end of this list when it is too wide.
+  const parts: { text: string; tone: Tone }[] = [
+    ...(coverage.failed > 0
+      ? [{ text: `${coverage.failed} failed`, tone: "failed" as const }]
+      : []),
+    ...(coverage.empty > 0 ? [{ text: `${coverage.empty} empty`, tone: "dim" as const }] : []),
+    ...(coverage.truncated > 0
+      ? [{ text: `${coverage.truncated} truncated`, tone: "dim" as const }]
+      : []),
+  ];
+  const tailWidth = (kept: typeof parts): number =>
+    kept.reduce((sum, part) => sum + 3 + part.text.length, 0);
+  // The source's name is what the line is about, so `truncated`, then `empty`, go before it is
+  // cut; `failed` stays. The name gives way only when that is still too wide.
+  let kept = parts;
+  while (kept.length > 1 && nameWidth + checks.length + tailWidth(kept) > width) {
+    kept = kept.slice(0, -1);
+  }
+  const name = Math.max(
+    Math.min(nameWidth, 8),
+    Math.min(nameWidth, width - checks.length - tailWidth(kept)),
+  );
+  const head: Span[] = [{ text: truncate(coverage.source, name).padEnd(name) }, { text: checks }];
+  // Shown in reading order — empty, failed, truncated — whatever was dropped.
+  const tail: Span[] = kept
+    .toSorted((a, b) => ORDER.indexOf(wordOf(a.text)) - ORDER.indexOf(wordOf(b.text)))
+    .flatMap((part) => [
+      { text: " · ", tone: "dim" as const },
+      { text: part.text, tone: part.tone },
+    ]);
+  const room = width - spansWidth(head) - spansWidth(tail) - 3;
+  // Whole or not at all: "Nov 1…" says less than nothing, and the detail keeps every span.
+  const span: Span[] =
+    coverage.span === undefined || coverage.span.length > room
+      ? []
+      : [{ text: " · ", tone: "dim" }, { text: coverage.span }];
+  return [...head, ...span, ...tail];
+}
+
+/** The order a source line reads its counts in. */
+const ORDER = ["empty", "failed", "truncated"];
+const wordOf = (text: string): string => text.split(" ")[1] ?? "";
+
+/** Looked at (D17, §12 A7): each source checked, the run's totals, and any entity no query names. */
 function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt | undefined {
   const { result, index } = input;
   const alertDay = alertDayOf(result.alert?.startTimeUtc, result.alert?.timeGenerated);
@@ -378,7 +435,14 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
   const detail: Line[] = [];
 
   // Line 1: windows of the steps that did not fail, widest first.
-  const sources: { kql: string; failed: boolean; step: string; source: string; outcome: string }[] =
+  const sources: {
+    kql: string;
+    failed: boolean;
+    step: string;
+    source: string;
+    outcome: string;
+    running: boolean;
+  }[] =
     index === undefined
       ? (result.citedQueries ?? [])
           .filter((entry) => entry.kql !== undefined)
@@ -388,31 +452,23 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
             step: entry.id,
             source: entry.source ?? "",
             outcome: entry.outcome ?? "",
+            running: false,
           }))
       : queries.map((call) => ({
           kql: input.isKql?.(call) === false ? "" : (queryOf(call) ?? ""),
           failed: call.outcome !== undefined && isFailure(call.outcome),
           step: String(call.seq),
+          // Looked at names a source by the tables its query reads; this is only the fallback
+          // for a query it cannot read, and the detail's step table.
           source:
             (call.args as { source?: unknown } | undefined)?.source === undefined
               ? summariseArgs(call, 24, "kql")
               : String((call.args as { source?: unknown }).source),
-          outcome: call.outcome ?? "",
+          // Ended without a class is `other`, as the totals count it; still running has none.
+          outcome: call.outcome ?? (call.endedAt === undefined ? "" : "other"),
+          running: call.endedAt === undefined,
         }));
-  if (sources.length > 0) {
-    // The comment's full form writes the same line from the same rules (§12 A3).
-    const windows = lookedAtWindows(sources, alertDay);
-    const prefix: Span[] = index === undefined ? [{ text: "cited only: ", tone: "dim" }] : [];
-    const packed = pack(
-      windows.map((name) => [{ text: name }]),
-      text - spansWidth(prefix),
-      1,
-      ", ",
-    );
-    if (windows.length > 0) rows.push([...prefix, ...(packed[0] ?? [])]);
-  }
-
-  // Line 2: the counts — the trace's own classes first, the artifact's counters otherwise.
+  // The run's totals — the trace's own classes first, the artifact's counters otherwise.
   let counts: Record<string, number> | undefined;
   if (index !== undefined && queries.length > 0) {
     counts = {};
@@ -423,26 +479,8 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
   } else if (result.queryOutcomes !== undefined) {
     counts = result.queryOutcomes;
   }
-  if (counts !== undefined) {
-    const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-    const failed = Object.entries(counts)
-      .filter(([name]) => isFailure(name as QueryOutcomeClass))
-      .reduce((sum, [, n]) => sum + n, 0);
-    const empty = counts["zero_rows"] ?? 0;
-    const truncated = counts["truncated"] ?? 0;
-    const line: Span[] = [{ text: plural(total, "check") }];
-    if (empty > 0) line.push({ text: " · ", tone: "dim" }, { text: `${empty} empty`, tone: "dim" });
-    line.push(
-      { text: " · ", tone: "dim" },
-      { text: `${failed} failed`, tone: failed > 0 ? "failed" : "dim" },
-    );
-    if (truncated > 0) {
-      line.push({ text: " · ", tone: "dim" }, { text: `${truncated} truncated`, tone: "dim" });
-    }
-    rows.push(line);
-  }
 
-  // Line 3: entities no query names — only with a trace, which holds every query.
+  // Entities no query names — only with a trace, which holds every query.
   let missing: Entity[] = [];
   if (index !== undefined && queries.length > 0) {
     const literals = queries.flatMap((call) => stringLiterals(queryOf(call) ?? ""));
@@ -450,16 +488,66 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
       (entity) =>
         !UNNAMEABLE_KINDS.has(entity.kind.toLowerCase()) && !names(literals, entity.value),
     );
-    if (missing.length > 0) {
-      const prefix: Span[] = [{ text: "not queried: ", tone: "inconclusive" }];
-      const packed = pack(
-        missing.map((entity) => [{ text: elide(entity.value, NOT_QUERIED_WIDTH) }]),
-        text - spansWidth(prefix),
-        1,
-        ", ",
-      );
-      rows.push([...prefix, ...(packed[0] ?? [])]);
-    }
+  }
+
+  // One line per source. An untraced run holds only its cited queries, so its source lines are
+  // the cited ones and a closing line gives the whole run's totals; the budget is shared.
+  // A call still running is not a check yet; an untraced entry with no class is not a failure.
+  const coverage = lookedAtBySource(
+    sources.flatMap((step) =>
+      step.running
+        ? []
+        : [
+            {
+              kql: step.kql,
+              source: step.source,
+              ...(step.outcome === "" ? {} : { outcome: step.outcome }),
+            },
+          ],
+    ),
+    alertDay,
+  );
+  const totals = index === undefined && counts !== undefined ? checkCounts(counts) : undefined;
+  const budget = Math.max(
+    1,
+    LOOKED_AT_ROWS - (missing.length > 0 ? 1 : 0) - (totals === undefined ? 0 : 1),
+  );
+  const shown = coverage.length > budget ? coverage.slice(0, budget - 1) : coverage;
+  const nameWidth = Math.min(
+    SOURCE_NAME_WIDTH,
+    Math.max(0, ...shown.map((entry) => entry.source.length)),
+  );
+  for (const entry of shown) rows.push(sourceSpans(entry, nameWidth, text));
+  if (coverage.length > shown.length) {
+    const rest = coverage.slice(shown.length).map((entry) => entry.source);
+    rows.push([
+      {
+        text: truncate(`+${rest.length} more: ${rest.join(", ")}`, text),
+        tone: "dim",
+      },
+    ]);
+  }
+  if (totals !== undefined) {
+    // The note says the lines above are the cited queries only — whole, or not at all.
+    // "in all" only beside source lines it adds up; alone, the totals are the whole row.
+    const line = shown.length > 0 ? `${totals} in all` : totals;
+    const noted = `${line} — sources from the cited queries`;
+    rows.push([
+      {
+        text: shown.length > 0 && noted.length <= text ? noted : truncate(line, text),
+        tone: "dim",
+      },
+    ]);
+  }
+  if (missing.length > 0) {
+    const prefix: Span[] = [{ text: "not queried: ", tone: "inconclusive" }];
+    const packed = pack(
+      missing.map((entity) => [{ text: elide(entity.value, NOT_QUERIED_WIDTH) }]),
+      text - spansWidth(prefix),
+      1,
+      ", ",
+    );
+    rows.push([...prefix, ...(packed[0] ?? [])]);
   }
   if (rows.length === 0) return undefined;
 
@@ -468,8 +556,15 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
     { text: "LOOKED AT", tone: "label" },
     { text: index === undefined ? "  · cited queries only" : "", tone: "dim" },
   ]);
+  for (const entry of coverage) {
+    detail.push([
+      { text: `  ${entry.source}`, tone: "heading" },
+      { text: `  ${coverageText(entry)}`, tone: "dim" },
+    ]);
+  }
+  if (coverage.length > 0) detail.push("");
   if (counts !== undefined && Object.keys(counts).length > 0) {
-    // Every class, not only line 2's empty, failed and truncated: the detail is where `syntax_error`
+    // Every class, not only the rows' empty, failed and truncated: the detail is where `syntax_error`
     // and `timeout` are told apart.
     const all = Object.entries(counts)
       .filter(([, n]) => n > 0)
@@ -513,7 +608,7 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
   }
   detail.push("");
   for (const piece of wrap(
-    "A failed check's window was not looked at, so the Case row leaves it out.",
+    "A failed check's window was not looked at, so a source's span leaves it out.",
     text + 10,
   )) {
     detail.push([{ text: piece, tone: "dim" }]);

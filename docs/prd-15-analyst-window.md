@@ -1376,3 +1376,15 @@ inconclusive draws asked an open question.
   written before A6 read through `entityRole`: `compromised` and `targeted-only` as `affected`,
   `attacker-controlled` as `source`, `clean` as `involved`. The prompt and submission hashes move,
   so new runs are a new condition; the harm check (AC18) has not been re-run on it.
+- **A7 — 2026-12-22 — Looked at is grouped by source.** From the live test: "the looked at looks
+  kind of useless". D17's first line listed the distinct time windows with no source beside them
+  ("any time, from Dec 19 15:21, 10:00–15:09, …" of what?), and its second line's "2 failed"
+  floated free of the table it failed on. Asked, the maintainer chose one line per source. Looked
+  at now gives each table the checks read (`T1 + T2` for a union, `search` for a search) one
+  line: its checks, the time they covered merged into one span, and its empty, failed and
+  truncated counts (`@soc/contracts` `lookedAtBySource`). Most checks come first, at most three
+  lines with "not queried" included, then "+k more". A failed check still counts and still leaves
+  the span. When a line is too wide, the span goes first, whole, then `truncated`, then `empty`,
+  and only then is the name cut; `failed` stays. An untraced run's lines are its cited queries',
+  closed by the run's totals "in all". The detail lists every source. The comment's full form
+  writes the same lines, each `cited: `. D17's "not queried" line is unchanged.
