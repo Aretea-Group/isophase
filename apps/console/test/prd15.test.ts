@@ -163,7 +163,8 @@ when("PRD-15 AC2 — the Case tab on today's captured run", () => {
       expect(rows[at("AGENT SAYS")]).toContain("AGENT SAYS  False positive");
       // At 20% the leading side is benign: Why is fpReason (4 lines), Against is tpReason (2).
       expect(rows[at("WHY")]).toContain("The login is consistent with an authorized MFA-backed");
-      expect(at("AGAINST") - at("WHY")).toBe(4);
+      // Four lines of Why, then the rule above Against (§12 A8).
+      expect(at("AGAINST") - at("WHY")).toBe(5);
       expect(rows[at("AGAINST")]).toContain("The alert accurately identifies a successful AWS");
       expect(rows[at("AGAINST") + 1]).toMatch(/…$/);
       expect(rows[at("FOUND")]).toContain("AWSCloudTrail records a successful bob.jones");
@@ -275,7 +276,7 @@ function endsOnWord(line: string, source: string): boolean {
 }
 
 when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
-  test("Given the hand-written maximum-length run at 20% and 50%, When the Case tab renders at 120×32, Then the first-screen block fits 26 rows within 68 columns, every clamp ending on a word", async () => {
+  test("Given the hand-written maximum-length run at 20% and 50%, When the Case tab renders at 120×32, Then the first-screen block is 28 rows (26, plus §12 A8's three rules less one spare) within 68 columns, every clamp ending on a word", async () => {
     const path = join(FIXTURES, "max", "runs", `${MAX}.json`);
     const r = await result(path);
     const ui = await mount(join(FIXTURES, "max", "runs"), join(FIXTURES, "max", "traces"));
@@ -296,15 +297,17 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
       expect(rows[at("LOOKED AT") + 1]?.trim()).toBe(
         "38 checks · 5 empty · 2 failed · 1 truncated in all",
       );
-      expect(rows[at("LOOKED AT") + 2]?.trim()).toBe("");
+      // The gap before the call is a rule now (§12 A8).
+      expect(rows[at("LOOKED AT") + 2]?.trim()).toMatch(/^─+$/);
       expect(rows[at("AGENT SAYS")]).toContain("Likely benign — nothing malicious found");
       // Why 4 lines, Against 2, each ending "…" on a whole word.
-      expect(at("AGAINST") - at("WHY")).toBe(4);
-      expect(endsOnWord(rows[at("AGAINST") - 1]!.slice(14), r.summary!.fpReason!)).toBe(true);
-      expect(at("WOULD FLIP") - at("AGAINST")).toBe(2);
-      expect(endsOnWord(rows[at("WOULD FLIP") - 1]!.slice(14), r.summary!.tpReason!)).toBe(true);
+      // Each reasoning section has a rule above it (§12 A8): one row more apart than its lines.
+      expect(at("AGAINST") - at("WHY")).toBe(5);
+      expect(endsOnWord(rows[at("AGAINST") - 2]!.slice(14), r.summary!.fpReason!)).toBe(true);
+      expect(at("WOULD FLIP") - at("AGAINST")).toBe(3);
+      expect(endsOnWord(rows[at("WOULD FLIP") - 2]!.slice(14), r.summary!.tpReason!)).toBe(true);
       // Would flip: three one-line items, statuses right-aligned to column 68.
-      expect(at("STILL OPEN") - at("WOULD FLIP")).toBe(3);
+      expect(at("STILL OPEN") - at("WOULD FLIP")).toBe(4);
       const flips = rows.slice(at("WOULD FLIP"), at("WOULD FLIP") + 3);
       expect(flips[0]).toMatch(/not seen uncited$/);
       expect(flips[1]).toMatch(/truncated q5 ▸$/);
@@ -312,13 +315,15 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
       expect(new Set(flips.map((row) => row.length)).size).toBe(1);
       // Still open: the 85-character ask, at its D5 cap, in 2 lines, unclamped.
       expect(rows[at("STILL OPEN") + 1]).toContain("signed it off that night?");
-      // The first Found item: one line of text ending "…", then its absence line.
-      expect(endsOnWord(rows[at("FOUND")]!.slice(16), r.summary!.keyEvidence![0]!)).toBe(true);
-      expect(rows[at("FOUND") + 1]).toMatch(/q7 empty · Dec 8 10:00–11:15\s+▸$/);
-      expect(at("FOUND") + 2).toBeLessThanOrEqual(26);
+      // The first Found item: one line of text ending "…", then its absence line. With the rules
+      // it sits just below this worst-case run's first screen, so it is read from the view.
+      const all = caseText(r);
+      const found = all.findIndex((line) => line.includes("FOUND"));
+      expect(endsOnWord(all[found]!.slice(16), r.summary!.keyEvidence![0]!)).toBe(true);
+      expect(all[found + 1]).toMatch(/q7 empty · Dec 8 10:00–11:15\s+▸$/);
       expect(
         firstScreenRows(toCaseView({ result: r, live: false, width: 68, expanded: new Set() })),
-      ).toBe(25);
+      ).toBe(28);
       // Every Case row, the gutter included, within 68 columns (70 with the indent).
       for (const line of caseText(r)) expect(line.length).toBeLessThanOrEqual(70);
     } finally {
@@ -331,14 +336,14 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
     const lines = caseText(mid);
     const find = (needle: string): number => lines.findIndex((line) => line.includes(needle));
     expect(lines[find("AGENT SAYS")]).toContain("Undetermined");
-    expect(find("BENIGN") - find("MALICIOUS")).toBe(3);
-    expect(find("WOULD FLIP") - find("BENIGN")).toBe(3);
+    expect(find("BENIGN") - find("MALICIOUS")).toBe(4);
+    expect(find("WOULD FLIP") - find("BENIGN")).toBe(4);
     expect(
       firstScreenRows(toCaseView({ result: mid, live: false, width: 68, expanded: new Set() })),
-    ).toBeLessThanOrEqual(26);
+    ).toBeLessThanOrEqual(28);
   });
 
-  test("Given the same run with a hand-written 120-check trace, When the Case tab renders, Then Looked at names its one source within the width, keeps failed, and the block fits the 26 rows", async () => {
+  test("Given the same run with a hand-written 120-check trace, When the Case tab renders, Then Looked at names its one source within the width, keeps failed, and the block is 28 rows", async () => {
     const dir = await mkdtemp(join(tmpdir(), "prd15-max-"));
     try {
       const r = await result(join(FIXTURES, "max", "runs", `${MAX}.json`));
@@ -405,11 +410,10 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
           /LOOKED AT\s+SecurityEvent\s+120 checks · \d+ empty · \d+ failed$/,
         );
         expect(rows[at("LOOKED AT") + 1]).toMatch(/not queried: svc-account-05@cor…\S+ \+2 more$/);
-        // The block fits the first screen with a row to spare: the absence line is the 25th.
+        // 25 rows before §12 A8; its three rules make 28.
         const index = await indexTrace(join(dir, "traces", `${MAX}-${MAX_ALERT}.jsonl`));
         const view = toCaseView({ result: r, index, live: false, width: 68, expanded: new Set() });
-        expect(firstScreenRows(view)).toBe(25);
-        expect(rows[24]).toMatch(/q7 empty ·/);
+        expect(firstScreenRows(view)).toBe(28);
         for (const line of view.rows.flatMap((row) => row.lines).map(lineText)) {
           expect(line.length).toBeLessThanOrEqual(70);
         }

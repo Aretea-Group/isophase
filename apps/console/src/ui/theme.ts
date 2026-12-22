@@ -19,12 +19,12 @@ const DARK = {
   label: "#9e9e9e",
   dim: "#6c6c6c",
   /**
-   * Section dividers in the verdict pane.
+   * The thin rules between the Case tab's sections (PRD-15 §12 A8).
    *
-   * Tinted rather than `border` grey because §9.8 constrains colour that stands in for a state,
-   * and a rule stands in for nothing — it separates blocks that already carry their own headings.
+   * Quieter than any text: a rule stands in for nothing (§9.8), it only separates blocks that
+   * already carry their own labels.
    */
-  rule: "#afffaf",
+  rule: "#3a3a3a",
   border: "#3a3a3a",
   borderFocused: "#00afd7",
   title: "#d7d7d7",
@@ -71,7 +71,7 @@ const LIGHT: Palette = {
   heading: "#1f2328",
   label: "#6e7781",
   dim: "#6e7781",
-  rule: "#8c959f",
+  rule: "#d8dee4",
   border: "#d0d7de",
   borderFocused: "#0969da",
   title: "#57606a",

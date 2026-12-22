@@ -1387,7 +1387,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
   }
 
   /** Keep the selected Case row or Investigation step on screen (PRD-15 D2). */
-  function revealSelection(): void {
+  function revealSelection(retry = true): void {
     if (state.screen !== "dashboard" || state.mainSource !== "run") return;
     let top: number | undefined;
     let bottom: number | undefined;
@@ -1408,8 +1408,26 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     }
     if (top === undefined || bottom === undefined) return;
     const height = Math.max(1, mainScroll.height);
-    if (top < mainScroll.scrollTop) mainScroll.scrollTop = top;
-    else if (bottom > mainScroll.scrollTop + height) mainScroll.scrollTop = bottom - height;
+    let wanted: number | undefined;
+    if (top < mainScroll.scrollTop) wanted = top;
+    else if (bottom > mainScroll.scrollTop + height) wanted = bottom - height;
+    if (wanted === undefined) return;
+    mainScroll.scrollTop = wanted;
+    /**
+     * The box clamps to the content it last laid out. Leaving a detail swaps short content for the
+     * whole Case tab in the same tick, so a row below the old end landed off screen — escape from
+     * Found's detail showed the top of the tab, not the item (found once rules made the Case tab
+     * taller than a screen). Once layout has caught up, the position is worked out again.
+     */
+    // Recomputed then rather than replayed: before the first layout the pane's height is not
+    // known either, and a target worked out from it would be wrong. Once only, never a loop.
+    if (retry && mainScroll.scrollTop !== wanted) {
+      setTimeout(() => {
+        if (closed) return;
+        revealSelection(false);
+        renderer.requestRender();
+      }, 0);
+    }
   }
 
   function mainBody(paneWidth: number): Line[] {

@@ -1388,3 +1388,12 @@ inconclusive draws asked an open question.
   and only then is the name cut; `failed` stays. An untraced run's lines are its cited queries',
   closed by the run's totals "in all". The detail lists every source. The comment's full form
   writes the same lines, each `cited: `. D17's "not queried" line is unchanged.
+- **A8 — 2026-12-22 — thin rules between the Case tab's sections.** From the live test: Why,
+  Against, Would flip and Still open ran together as one block of text. Each now has a thin rule
+  above it, and the blank lines that already separated the alert facts, the call, the reasoning
+  and the evidence are rules too, at no cost in rows (the `rule` colour, quieter than any text).
+  The three new rules cost a row each, which amends D5's first-screen budget and AC3: the
+  maximum-length run's block is 28 rows at 120×32, not 26, so its first Found item sits just below
+  the first screen. Typical runs are far shorter than that worst case. Rendering the taller tab
+  also showed that leaving a detail view with ⏎/esc did not scroll the selected row back into
+  view once the tab outgrew the pane; it now does.

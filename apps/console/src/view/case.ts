@@ -1061,7 +1061,36 @@ export function toCaseView(input: CaseInput): CaseView {
   if ((summary.researchDone ?? []).length > 0) blank("gap-collapsed");
   collapsibles(rows, input, alertDay, width, false);
 
-  return { rows, lean: assessment.lean };
+  return { rows: divided(rows, width), lean: assessment.lean };
+}
+
+/** The reasoning sections, which ran together with nothing between them (live test). */
+const REASONING = new Set(["mal", "ben", "why", "against", "flip", "open"]);
+
+/**
+ * A thin rule wherever the Case tab changes subject (PRD-15 §12 A8).
+ *
+ * The groups already had a blank line between them, which becomes the rule at no cost in rows. The
+ * reasoning sections — Why, Against, Would flip, Still open — had nothing between them and read as
+ * one block of text (live test); each gets a rule above it, one row apiece. In the `rule` colour,
+ * which is a separator and stands in for no state (PRD-3 §9.8).
+ */
+function divided(rows: CaseRow[], width: number): CaseRow[] {
+  const rule = (key: string): CaseRow => ({
+    key,
+    selectable: false,
+    cites: [],
+    lines: [[{ text: " ".repeat(INDENT) }, { text: "─".repeat(Math.max(0, width)), tone: "rule" }]],
+  });
+  const out: CaseRow[] = [];
+  for (const [at, row] of rows.entries()) {
+    const previous = rows[at - 1];
+    if (previous !== undefined && REASONING.has(row.key) && REASONING.has(previous.key)) {
+      out.push(rule(`rule-${row.key}`));
+    }
+    out.push(row.key.startsWith("gap-") ? rule(row.key) : row);
+  }
+  return out;
 }
 
 interface ItemContext {
