@@ -15,9 +15,9 @@ import {
   InvestigationHarness,
   type InvestigationMetrics,
 } from "../apps/investigator/src/harness.ts";
-import { classifyQueryOutcome } from "../apps/investigator/src/query-outcomes.ts";
 import { createSentinelSourceBundle } from "../apps/investigator/src/source-profile.ts";
 import { createTracer } from "../apps/investigator/src/trace.ts";
+import { classifyQueryOutcome } from "../packages/contracts/src/query-outcomes.ts";
 import {
   SentinelApiClient,
   type SecurityDataSource,
@@ -212,12 +212,15 @@ describe("PRD-13 AC17 (unit) — the artifact and the trace count the same run t
       const faux = fauxProvider();
       faux.setResponses([
         fauxAssistantMessage(
-          responses.map((args) => fauxToolCall("query_security_data", args)),
+          responses.map((args) =>
+            fauxToolCall("query_security_data", { ...args, purpose: "check" }),
+          ),
           { stopReason: "toolUse" },
         ),
         fauxAssistantMessage(
           fauxToolCall("submit_investigation", {
             tpPercent: 10,
+            benignBasis: "rule-misfire",
             tpReason: "r",
             fpPercent: 90,
             fpReason: "r",
@@ -481,12 +484,13 @@ describe.skipIf(!labUp)("PRD-13 AC17 — a fresh emulator run", () => {
       const faux = fauxProvider();
       faux.setResponses([
         fauxAssistantMessage(
-          queries.map((query) => fauxToolCall("query_security_data", { query })),
+          queries.map((query) => fauxToolCall("query_security_data", { query, purpose: "check" })),
           { stopReason: "toolUse" },
         ),
         fauxAssistantMessage(
           fauxToolCall("submit_investigation", {
             tpPercent: 10,
+            benignBasis: "rule-misfire",
             tpReason: "r",
             fpPercent: 90,
             fpReason: "r",

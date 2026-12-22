@@ -45,3 +45,52 @@ export {
 } from "./query-egress.ts";
 export { SecurityAlert, SecuritySchema } from "./security-source.ts";
 export { SchemaColumn, SchemaResponse, SchemaTable } from "./schema.ts";
+export { KUSTO_IDENTIFIER, leadingTable, tablesRead } from "./kql-text.ts";
+export {
+  classifyQueryOutcome,
+  COLUMN_REPAIR_MARKER,
+  emptyOutcomeCounts,
+  engineMessage,
+  isFailure,
+  QUERY_OUTCOME_CLASSES,
+  queryArgument,
+  SUCCESS_CLASSES,
+  unresolvedName,
+  type QueryCall,
+  type QueryOutcomeClass,
+} from "./query-outcomes.ts";
+export {
+  assessmentOf,
+  BANDS,
+  bandOf,
+  BENIGN_BASES,
+  ENTITY_ROLE_ORDER,
+  ENTITY_ROLES,
+  entityRole,
+  type Assessment,
+  type Band,
+  type BenignBasis,
+  type EntityRole,
+  type Lean,
+} from "./assessment.ts";
+export {
+  CITATION_GROUP,
+  CITATION_MARKER,
+  CITATION_TOKEN,
+  citationIds,
+  citationPrefix,
+  stripCitations,
+  withoutCitationPrefix,
+} from "./citations.ts";
+export {
+  alertDayOf,
+  digestLine,
+  digestOf,
+  formatWindow,
+  stringLiterals,
+  stripComments,
+  windowRank,
+  type Digest,
+  type Window,
+} from "./digest.ts";
+export { checkCounts, lookedAtWindows } from "./looked-at.ts";

@@ -1,4 +1,5 @@
-import { KUSTO_IDENTIFIER, leadingTable } from "@soc/sentinel-client";
+import { withoutCitationPrefix } from "./citations.ts";
+import { KUSTO_IDENTIFIER, leadingTable } from "./kql-text.ts";
 
 /**
  * What became of one `query_security_data` call (PRD-13 §4.1 D18).
@@ -7,8 +8,10 @@ import { KUSTO_IDENTIFIER, leadingTable } from "@soc/sentinel-client";
  * was counted with, so a class here and a count in PRD-13 §6 mean the same thing. They are
  * counters on the artifact, never content (ADR 008), and the agent never sees them.
  *
- * One function serves both the live run (`InvestigationResult.queryOutcomes`) and
- * `scripts/query-outcomes.ts` over traces, and it reads only what a trace records — the query text,
+ * Lives in `@soc/contracts` (PRD-15 D1) because three readers apply it: the live run
+ * (`InvestigationResult.queryOutcomes`, and the harness's `query_step` trace event),
+ * `scripts/query-outcomes.ts` over traces, and the console's data layer over traces written before
+ * `query_step` existed. One function serves all three, and it reads only what a trace records — the query text,
  * whether the tool errored, and the text the model received — so the two can never count the same
  * run differently (AC17).
  */
@@ -165,8 +168,11 @@ function classifyError(query: string, rawText: string): QueryOutcomeClass {
 function resultTable(
   text: string,
 ): { rows: unknown[][]; truncated: boolean; noticed: boolean } | undefined {
-  const notice = text.indexOf("\n\nNOTE: this result was too large");
-  const json = notice === -1 ? text : text.slice(0, notice);
+  // A citation prefix (PRD-15 D11) is stripped first, so a prefixed result classifies exactly as
+  // the same result did before ids existed (AC9).
+  const body = withoutCitationPrefix(text);
+  const notice = body.indexOf("\n\nNOTE: this result was too large");
+  const json = notice === -1 ? body : body.slice(0, notice);
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -198,8 +204,19 @@ function aggregatesWithoutBy(query: string): boolean {
   return !/\bby\b/i.test(last);
 }
 
+/**
+ * A cell that says "nothing matched".
+ *
+ * `[]` and `{}` joined the list in PRD-15 Phase 1. A `summarize count(), make_set(x)` that matched
+ * nothing returns `[0, [], null]`, and with only scalars counted that row was classed `ok`, so the
+ * console showed an empty check as a hit: measured over the 3,536 stored query steps, 349 moved
+ * from `ok` to `zero_rows`, 30% of every empty result. Both are success classes, so no failure
+ * count moves (PRD-15 D4).
+ */
 function isEmptyCell(value: unknown): boolean {
-  return value === 0 || value === null || value === "" || value === "0";
+  if (value === 0 || value === null || value === "" || value === "0") return true;
+  if (Array.isArray(value)) return value.length === 0;
+  return typeof value === "object" && Object.keys(value).length === 0;
 }
 
 /** Classify one `query_security_data` call (D18). */

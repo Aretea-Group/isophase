@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@earendil-works/pi-ai";
 import type { QueryResponse } from "@soc/contracts";
 
+import type { CitationRegistry } from "./citations.ts";
 import { columnRepair } from "./repairs.ts";
 import {
   offersSource,
@@ -11,11 +12,29 @@ import {
   type SecurityToolSources,
 } from "./source-routing.ts";
 
+/**
+ * The question a query answers, in the agent's words (PRD-15 D8).
+ *
+ * Required, so every Investigation step reads as a check rather than as raw query text. Capped at
+ * 58 characters — the width of the step's second line — so it never wraps there (D5). A missing
+ * one costs a correctable `tool_argument` error, the class the harm check gates on.
+ */
+export const PURPOSE_MAX_CHARS = 58;
+const purpose = Type.String({
+  minLength: 1,
+  maxLength: PURPOSE_MAX_CHARS,
+  description:
+    "The question this query answers, in plain words, for the analyst reading your steps (at most 58 characters).",
+});
+
 export function querySecurityDataParameters(description: string, sourceIds: readonly string[]) {
   const query = Type.String({ minLength: 1, description });
   return offersSource(sourceIds)
-    ? Type.Object({ query, source: sourceParameter(sourceIds) }, { additionalProperties: false })
-    : Type.Object({ query }, { additionalProperties: false });
+    ? Type.Object(
+        { query, purpose, source: sourceParameter(sourceIds) },
+        { additionalProperties: false },
+      )
+    : Type.Object({ query, purpose }, { additionalProperties: false });
 }
 
 /** Default character budget for one query result. Roughly 10k tokens. */
@@ -99,13 +118,14 @@ export function createQuerySecurityDataTool(
   description: string,
   parameterDescription: string,
   maxChars: number = DEFAULT_RESULT_MAX_CHARS,
+  citations?: CitationRegistry,
 ): AgentTool<ReturnType<typeof querySecurityDataParameters>> {
   const parameters = querySecurityDataParameters(parameterDescription, [...sources.sources.keys()]);
   return {
     ...QUERY_SECURITY_DATA,
     description,
     parameters,
-    execute: async (_toolCallId, params) => {
+    execute: async (toolCallId, params) => {
       const { id, source } = resolveToolSource(
         sources,
         requestedSource(params),
@@ -121,11 +141,15 @@ export function createQuerySecurityDataTool(
         throw new Error(repaired, { cause: error });
       }
       const fitted = fitResultToBudget(result, maxChars);
+      // The id leads the result (PRD-15 D11). Issued here, synchronously, as the call settles.
+      const prefix =
+        citations?.issueQuery(toolCallId, params.query, params.purpose, id, fitted.text) ?? "";
 
       return {
-        content: [{ type: "text", text: fitted.text }],
+        content: [{ type: "text", text: `${prefix}${fitted.text}` }],
         details: {
           query: params.query,
+          purpose: params.purpose,
           source: id,
           truncation: result.truncation,
           keptRows: fitted.keptRows,

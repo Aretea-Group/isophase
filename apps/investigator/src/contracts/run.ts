@@ -21,6 +21,56 @@ export const InvestigationSummaryRecord = z.object({
   researchDone: z.array(z.string()).optional(),
   /** Present only on artifacts written before `researchDone` replaced it. */
   nextAction: z.string().optional(),
+  // PRD-15 D8. Read leniently: every field is optional on the record, and an enum value added later
+  // must not make an artifact unreadable, so the closed sets are checked at the tool boundary only.
+  /** What a call at or below the false-positive bound rests on. Required there from Phase 2. */
+  benignBasis: z.string().optional(),
+  /** What the agent would expect to see if its call were wrong, each item seen or not checked. */
+  wouldFlip: z
+    .array(z.object({ expect: z.string(), status: z.string(), cite: z.string().optional() }))
+    .optional(),
+  /** The one fact still unknown, and who can answer it. */
+  openQuestion: z.object({ ask: z.string(), who: z.string() }).optional(),
+  /**
+   * The entities in the activity, each with the part it played (`entityRole`). Artifacts written
+   * before PRD-15 §12 A6 carry a verdict-like `state` instead, read through the same function.
+   */
+  entities: z
+    .array(
+      z.object({
+        value: z.string(),
+        kind: z.string(),
+        role: z.string().optional(),
+        state: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+
+/**
+ * A call the summary cites, kept on the result so an untraced run can still show it (PRD-15 D11).
+ *
+ * Bounded: at most 8 query entries and 8 web entries, `kql` at most 2,000 characters, and never a
+ * result — the record says what was asked, not what came back (ADR 008 §1, as ADR 018 amends it).
+ */
+export const CitedCall = z.object({
+  id: z.string().regex(/^[qw][1-9]\d*$/),
+  source: z.string().optional(),
+  purpose: z.string().optional(),
+  kql: z.string().max(2_000).optional(),
+  /** The query step's `classifyQueryOutcome` class. */
+  outcome: z.string().optional(),
+  /** A `web_search`'s query, or a `web_fetch`'s URL. */
+  query: z.string().optional(),
+  url: z.string().optional(),
+});
+
+/** How the summary's citations resolved against this run's own calls (PRD-15 D11). */
+export const CitationCounts = z.object({
+  resolved: z.number().int().nonnegative(),
+  unresolved: z.number().int().nonnegative(),
+  /** Every cited id the run never issued; a token listed here is not a link. */
+  unresolvedIds: z.array(z.string()),
 });
 
 /**
@@ -66,6 +116,9 @@ export const InvestigationResult = z.object({
   alert: AlertContext.optional(),
   summary: InvestigationSummaryRecord.optional(),
   error: z.object({ name: z.string(), message: z.string() }).optional(),
+  /** PRD-15 D11. Absent on artifacts written before Phase 2, and on failed results. */
+  citations: CitationCounts.optional(),
+  citedQueries: z.array(CitedCall).max(16).optional(),
   /**
    * Where this investigation's findings went, and whether they arrived (PRD-10 §4.2).
    *

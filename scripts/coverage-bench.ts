@@ -15,8 +15,8 @@
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-import { isFailure } from "../apps/investigator/src/query-outcomes.ts";
 import type { TableCoverageState } from "../packages/contracts/src/coverage.ts";
+import { isFailure } from "../packages/contracts/src/query-outcomes.ts";
 import {
   createSecurityClient,
   defenderClientConfigFromEnv,

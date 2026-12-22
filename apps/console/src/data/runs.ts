@@ -25,6 +25,35 @@ const Summary = z.object({
   researchDone: z.array(z.string()).optional(),
   /** Present only on artifacts written before `researchDone` replaced it (ADR 005 §1). */
   nextAction: z.string().optional(),
+  // PRD-15 D8. Absent on every run written before Phase 2; each is read on its own, like the rest.
+  benignBasis: z.string().optional(),
+  wouldFlip: z
+    .array(z.object({ expect: z.string(), status: z.string(), cite: z.string().optional() }))
+    .optional(),
+  openQuestion: z.object({ ask: z.string(), who: z.string() }).optional(),
+  // `role` since PRD-15 §12 A6; `state` on artifacts written before it. Both optional, both kept:
+  // requiring `state` made every new run unreadable, and an undeclared `role` would be stripped.
+  entities: z
+    .array(
+      z.object({
+        value: z.string(),
+        kind: z.string(),
+        role: z.string().optional(),
+        state: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+
+/** A cited call, kept on the result so an untraced run can still say what it cited (PRD-15 D11). */
+const CitedQuery = z.object({
+  id: z.string(),
+  source: z.string().optional(),
+  purpose: z.string().optional(),
+  kql: z.string().optional(),
+  outcome: z.string().optional(),
+  query: z.string().optional(),
+  url: z.string().optional(),
 });
 
 /** Triage facts about the alert itself, written by PRD-3's investigator (PRD-3 §6.1). */
@@ -51,6 +80,17 @@ const Result = z.object({
   alert: Alert.optional(),
   summary: Summary.optional(),
   error: z.object({ name: z.string(), message: z.string() }).optional(),
+  /** Query outcome counters, recorded with the classifier of the run's day (PRD-13 D18). */
+  queryOutcomes: z.record(z.string(), z.number()).optional(),
+  /** PRD-15 D11: citation resolution, and the cited calls themselves. */
+  citations: z
+    .object({
+      resolved: z.number(),
+      unresolved: z.number(),
+      unresolvedIds: z.array(z.string()).optional(),
+    })
+    .optional(),
+  citedQueries: z.array(CitedQuery).optional(),
 });
 
 const Artifact = z.object({
@@ -134,6 +174,7 @@ const Artifact = z.object({
 export type RunAlert = z.infer<typeof Alert>;
 export type RunSummary = z.infer<typeof Summary>;
 export type RunResult = z.infer<typeof Result>;
+export type CitedQuery = z.infer<typeof CitedQuery>;
 export type RunArtifact = z.infer<typeof Artifact>;
 
 /** A file that could not be read. Surfaced as a row rather than swallowed (PRD-3 §11). */

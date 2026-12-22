@@ -41,7 +41,7 @@ describe.skipIf(!reachable)("PRD-13 AC20 — the column repair over the Kusto Em
       () => "",
       (error: unknown) => (error as Error).message,
     );
-    const repaired = await tool.execute("call", { query }).then(
+    const repaired = await tool.execute("call", { query, purpose: "test" }).then(
       () => "",
       (error: unknown) => (error as Error).message,
     );

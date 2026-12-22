@@ -20,6 +20,7 @@ error these scenarios are built to expose.
 | `impact` | Did it achieve anything? |
 | `discriminatingEvidence` | The queries that settle it — an investigation that skips these cannot be right except by luck |
 | `trap` | The wrong conclusion this scenario is designed to catch |
+| `compromisedEntities` | Optional. The victim assets the summary names as compromised — never attacker infrastructure. `evaluate` reports missed compromise against a scenario's own list and wrong compromise against the union of all lists (PRD-15 D14); neither is scored |
 
 `startingAlertId` values are content-addressed hashes of the rule output, so
 they are stable across bootstraps but change if a rule changes. The integration

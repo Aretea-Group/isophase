@@ -14,12 +14,12 @@
 import { join } from "node:path";
 
 import { InvestigationRun } from "../apps/investigator/src/contracts/run.ts";
+import { loadScenarios } from "../apps/mock-sentinel/src/scenarios/scenarios.ts";
 import {
   isFailure,
   QUERY_OUTCOME_CLASSES,
   type QueryOutcomeClass,
-} from "../apps/investigator/src/query-outcomes.ts";
-import { loadScenarios } from "../apps/mock-sentinel/src/scenarios/scenarios.ts";
+} from "../packages/contracts/src/query-outcomes.ts";
 import { buildReport, type Cell } from "./evaluate/report.ts";
 import { baseRate, type Verdict } from "./evaluate/scoring.ts";
 import {

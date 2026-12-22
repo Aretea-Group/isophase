@@ -1,12 +1,7 @@
+import { assessmentOf, type Assessment } from "@soc/contracts";
+
 import type { RunArtifact, RunResult } from "../data/runs.ts";
-import {
-  clockTime,
-  duration,
-  truncate,
-  verdictBand,
-  type Tone,
-  type VerdictBand,
-} from "./format.ts";
+import { clockTime, duration, type Tone } from "./format.ts";
 
 export type RunState = "running" | "stale" | "completed" | "interrupted" | "failed";
 
@@ -109,9 +104,11 @@ export interface RunRow {
   model: string;
   /** The sweep's headline: its single alert's title, or a count when it covers several. */
   label: string;
-  tpPercent?: number;
-  band: VerdictBand;
-  impact?: string;
+  /**
+   * The single alert's call, as the D9 label and its short form (PRD-15 D3). No percentage: the
+   * run list shows `FP`, `BP`, `NF`, `TP` or `?`, never `TP 20%`.
+   */
+  assessment?: Assessment;
   /** Finished alerts, and how many the sweep set out to cover when it recorded that. */
   done: number;
   planned?: number;
@@ -180,6 +177,8 @@ export function toRunRow(input: LivenessInput): RunRow {
   const state = classifyRun(input);
   const only = run.results.length === 1 ? run.results[0] : undefined;
   const tpPercent = only?.summary?.tpPercent;
+  const assessment =
+    tpPercent === undefined ? undefined : assessmentOf(tpPercent, only?.summary?.benignBasis);
 
   const detail =
     state === "running" || state === "stale"
@@ -192,9 +191,7 @@ export function toRunRow(input: LivenessInput): RunRow {
     glyph: RUN_GLYPH[state],
     model: run.model?.id ?? "—",
     label: runLabel(run),
-    ...(tpPercent === undefined ? {} : { tpPercent }),
-    band: verdictBand(tpPercent),
-    ...(only?.summary?.impact === undefined ? {} : { impact: only.summary.impact }),
+    ...(assessment === undefined ? {} : { assessment }),
     done: run.results.length,
     ...(run.alertCount === undefined ? {} : { planned: run.alertCount }),
     detail,
@@ -205,40 +202,4 @@ export function toRunRow(input: LivenessInput): RunRow {
 export function pendingCount(run: RunArtifact): number | undefined {
   if (run.alertCount === undefined) return undefined;
   return Math.max(0, run.alertCount - run.results.length);
-}
-
-export interface ResultRow {
-  alertId: string;
-  title: string;
-  failed: boolean;
-  /** Still being investigated — a `pendingResults` row, with no outcome of its own yet. */
-  pending: boolean;
-  glyph: string;
-  tpPercent?: number;
-  band: VerdictBand;
-  impact?: string;
-  detail: string;
-}
-
-export function toResultRow(result: RunResult, width = 44): ResultRow {
-  const failed = result.status === "failed";
-  const pending = isPending(result);
-  const tpPercent = result.summary?.tpPercent;
-  return {
-    alertId: result.alertId,
-    title: truncate(result.alertTitle ?? result.alertId, width),
-    failed,
-    pending,
-    // The same glyph the run list gives a live run, for the same reason: this row is one, and its
-    // outcome is not a quiet "✓" that happens to have no verdict beside it (PRD-3 §9.8).
-    glyph: pending ? RUN_GLYPH.running : failed ? "✗" : "✓",
-    ...(tpPercent === undefined ? {} : { tpPercent }),
-    band: verdictBand(tpPercent),
-    ...(result.summary?.impact === undefined ? {} : { impact: result.summary.impact }),
-    detail: pending
-      ? "investigating"
-      : failed
-        ? (result.error?.name ?? "failed")
-        : duration(result.durationMs),
-  };
 }

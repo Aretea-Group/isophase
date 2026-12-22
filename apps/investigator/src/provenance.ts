@@ -35,7 +35,7 @@ export interface SecurityProfileSet {
  */
 
 /** Legibility only — the hash is the truth. Two runs sharing this with different hashes is a defect. */
-export const INSTRUCTIONS_LABEL = "soc-triage-v13-source-when-several";
+export const INSTRUCTIONS_LABEL = "soc-triage-v14-analyst-window";
 
 function hash12(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -79,6 +79,16 @@ function profileSet(value: SecurityProfileSet | SecuritySourceProfile): Security
 }
 
 export function computePromptHash(value: SecurityProfileSet | SecuritySourceProfile): string {
+  return hash12(JSON.stringify(promptSurface(value)));
+}
+
+/**
+ * Everything the prompt hash covers, as one value: what the model is shown, byte for byte.
+ *
+ * Separate from the hash so a reader can see *what* moves it — PRD-15 AC11 asserts the citation
+ * marker is in here, which is what makes a different marker a different condition.
+ */
+export function promptSurface(value: SecurityProfileSet | SecuritySourceProfile): unknown {
   const profiles = profileSet(value);
   const primary = profiles.sources.get(profiles.primaryId);
   if (primary === undefined) throw new Error("Primary security profile is not active.");
@@ -103,29 +113,27 @@ export function computePromptHash(value: SecurityProfileSet | SecuritySourceProf
     undefined,
   );
 
-  return hash12(
-    JSON.stringify({
-      instructions: DEFAULT_INSTRUCTIONS,
-      // The rendered section text, wrapper included, per source — what the harness sends, byte
-      // for byte (PRD-13 D6). A one-byte edit to a SKILL.md, a different `{{maxRows}}` or a changed
-      // trigger tool each move the key (AC3).
-      skills: [...profiles.sources].map(([id, profile]) => ({
-        source: id,
-        triggerTools: profile.skillActivationTools,
-        sections: profile.skills.map((skill) => ({
-          name: skillSectionName(skill.name),
-          text: skill.section,
-        })),
+  return {
+    instructions: DEFAULT_INSTRUCTIONS,
+    // The rendered section text, wrapper included, per source — what the harness sends, byte
+    // for byte (PRD-13 D6). A one-byte edit to a SKILL.md, a different `{{maxRows}}` or a changed
+    // trigger tool each move the key (AC3).
+    skills: [...profiles.sources].map(([id, profile]) => ({
+      source: id,
+      triggerTools: profile.skillActivationTools,
+      sections: profile.skills.map((skill) => ({
+        name: skillSectionName(skill.name),
+        text: skill.section,
       })),
-      // Hashed unconditionally, flag on or off, so Phase 2 moves nothing (D6, D16).
-      coverage: COVERAGE_PROMPT,
-      repairs: REPAIR_PROMPT,
-      submissionDeadlineReminder: SUBMISSION_DEADLINE_REMINDER,
-      submissionFollowUp: SUBMISSION_FOLLOW_UP,
-      tools,
-      contextTemplate,
-    }),
-  );
+    })),
+    // Hashed unconditionally, flag on or off, so Phase 2 moves nothing (D6, D16).
+    coverage: COVERAGE_PROMPT,
+    repairs: REPAIR_PROMPT,
+    submissionDeadlineReminder: SUBMISSION_DEADLINE_REMINDER,
+    submissionFollowUp: SUBMISSION_FOLLOW_UP,
+    tools,
+    contextTemplate,
+  };
 }
 
 /**

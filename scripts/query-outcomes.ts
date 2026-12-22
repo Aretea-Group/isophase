@@ -3,6 +3,7 @@
  *
  *   bun scripts/query-outcomes.ts --traces <dir> [--size [--informative 8]] [--replay]
  *   bun scripts/query-outcomes.ts --compare <dirA> <dirB>
+ *   bun scripts/query-outcomes.ts --reclassify <runsDir>
  *
  * Applies the same classifier the investigator records on `InvestigationResult.queryOutcomes`, to
  * traces — including traces written before PRD-13, whose query argument was `kql` — and computes
@@ -14,6 +15,7 @@
 import { readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 
+import { columnRepair } from "../apps/investigator/src/tools/repairs.ts";
 import {
   classifyQueryOutcome,
   emptyOutcomeCounts,
@@ -22,8 +24,7 @@ import {
   QUERY_OUTCOME_CLASSES,
   queryArgument,
   type QueryOutcomeClass,
-} from "../apps/investigator/src/query-outcomes.ts";
-import { columnRepair } from "../apps/investigator/src/tools/repairs.ts";
+} from "../packages/contracts/src/query-outcomes.ts";
 import type { SchemaTable } from "../packages/contracts/src/schema.ts";
 import { leadingTable } from "../packages/sentinel-client/src/query-text.ts";
 
@@ -441,6 +442,70 @@ export async function loadReplays(directory: string): Promise<RepairReplay[]> {
   return replays.flat();
 }
 
+/** One run whose recorded counts and re-classified trace disagree. */
+export interface Reclassified {
+  runId: string;
+  alertId: string;
+  /** Re-classified minus recorded, per class, non-zero entries only. */
+  delta: Partial<Record<QueryOutcomeClass, number>>;
+}
+
+/**
+ * Recorded `queryOutcomes` against the same run's trace classified today (PRD-15 AC22).
+ *
+ * Every artifact written before PRD-15 counted its query outcomes with the classifier of its day,
+ * and its trace holds the calls those counts came from. Re-classifying the trace with the current
+ * rule and diffing it against the record shows exactly what a classifier change moved — on the
+ * real corpus, not on cases written to agree with it. Runs without a trace, or without recorded
+ * counts, are skipped and counted.
+ */
+export async function reclassify(
+  runsDir: string,
+): Promise<{ compared: number; skipped: number; runs: Reclassified[] }> {
+  const traceDir = join(runsDir, "traces");
+  const runs: Reclassified[] = [];
+  let compared = 0;
+  let skipped = 0;
+  for (const name of (await readdir(runsDir)).filter((file) => file.endsWith(".json")).toSorted()) {
+    // A sequential walk keeps one artifact and one trace in memory at a time.
+    // eslint-disable-next-line no-await-in-loop
+    const artifact = (await Bun.file(join(runsDir, name)).json()) as {
+      runId?: string;
+      results?: { alertId?: string; queryOutcomes?: Record<string, number> }[];
+    };
+    for (const result of artifact.results ?? []) {
+      const trace = Bun.file(join(traceDir, `${artifact.runId}-${result.alertId}.jsonl`));
+      // eslint-disable-next-line no-await-in-loop
+      if (result.queryOutcomes === undefined || !(await trace.exists())) {
+        skipped += 1;
+        continue;
+      }
+      compared += 1;
+      // eslint-disable-next-line no-await-in-loop
+      const counts = countOutcomes([parseTrace(result.alertId ?? "", await trace.text())]);
+      const delta: Partial<Record<QueryOutcomeClass, number>> = {};
+      for (const outcome of QUERY_OUTCOME_CLASSES) {
+        const change = counts[outcome] - (result.queryOutcomes[outcome] ?? 0);
+        if (change !== 0) delta[outcome] = change;
+      }
+      if (Object.keys(delta).length > 0) {
+        runs.push({ runId: artifact.runId ?? "", alertId: result.alertId ?? "", delta });
+      }
+    }
+  }
+  return { compared, skipped, runs };
+}
+
+/** Whether a run's change is only `ok` steps becoming `zero_rows` — the PRD-15 D4 fix. */
+export function onlyOkToZeroRows(delta: Partial<Record<QueryOutcomeClass, number>>): boolean {
+  const keys = Object.keys(delta);
+  return (
+    keys.every((key) => key === "ok" || key === "zero_rows") &&
+    (delta.ok ?? 0) === -(delta.zero_rows ?? 0) &&
+    (delta.zero_rows ?? 0) > 0
+  );
+}
+
 async function main(argv: readonly string[]): Promise<void> {
   const flag = (name: string): string | undefined => {
     const at = argv.indexOf(name);
@@ -464,6 +529,22 @@ async function main(argv: readonly string[]): Promise<void> {
       `\n  mean difference B − A: ${result.meanDifference?.toFixed(3) ?? "n/a"}`,
       `\n  one-sided sign-flip p: ${result.pValue.toFixed(4)}`,
     );
+    return;
+  }
+
+  const runsDir = flag("--reclassify");
+  if (runsDir !== undefined) {
+    const { compared, skipped, runs } = await reclassify(runsDir);
+    const moved = runs.filter((run) => onlyOkToZeroRows(run.delta));
+    const other = runs.filter((run) => !onlyOkToZeroRows(run.delta));
+    const steps = moved.reduce((sum, run) => sum + (run.delta.zero_rows ?? 0), 0);
+    console.info(
+      `reclassify ${runsDir}: ${compared} results compared, ${skipped} skipped (no trace or no counts)\n` +
+        `  ${steps} steps moved ok → zero_rows, in ${moved.length} results\n` +
+        `  ${other.length} results changed in any other way`,
+      ...other.map((run) => `\n    ${run.runId} ${run.alertId} ${JSON.stringify(run.delta)}`),
+    );
+    if (other.length > 0) process.exitCode = 1;
     return;
   }
 

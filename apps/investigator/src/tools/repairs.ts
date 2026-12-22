@@ -1,7 +1,6 @@
 import type { SchemaTable } from "@soc/contracts";
+import { COLUMN_REPAIR_MARKER, unresolvedName } from "@soc/contracts";
 import { KUSTO_IDENTIFIER, leadingTable } from "@soc/sentinel-client";
-
-import { COLUMN_REPAIR_MARKER, unresolvedName } from "../query-outcomes.ts";
 
 /**
  * Tool-level repairs: facts the source reported, appended to a failure and never rewritten into it

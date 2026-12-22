@@ -227,6 +227,14 @@ not resolve a column, the five closest names for an unknown table in `get_securi
 `source`, offered only when more than one source is active, is an enum of their ids. The diagnostic is never rewritten and the query is never
 repaired in the tool; the model repairs its own query.
 
+**Amended by ADR 018 §3:** a successful `query_security_data`, `web_search` or `web_fetch`
+result leads with its citation id, `[q3] ` or `[w1] ` (outside any `<web_content>` envelope), so
+the agent can cite the step a claim rests on. The id is the only addition; the result is otherwise
+returned as before, and the query-outcome classifier strips the id before it reads a result.
+`query_security_data` also requires a `purpose`, the question the query answers. The console may
+apply that same classifier to a recorded call and result; beyond it, the console reads only the row
+count a result reports and a web result's leading id, and judges nothing else about a result.
+
 Web content is untrusted: it returns inside an escaped provenance envelope and the system prompt
 standing-orders it as data rather than instructions (ADR 005 §3). `web_fetch` opens only URLs this
 investigation's `web_search` returned, every redirect hop is checked for https and a public address,

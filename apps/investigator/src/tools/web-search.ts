@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@earendil-works/pi-ai";
 
 import type { WebSearchClient } from "../clients/brave.ts";
+import type { CitationRegistry } from "./citations.ts";
 import { escapeEnvelopeText, type FetchAllowlist } from "./web-envelope.ts";
 
 const Params = Type.Object(
@@ -28,10 +29,11 @@ export const WEB_SEARCH = {
 export function createWebSearchTool(
   client: WebSearchClient,
   allowlist: FetchAllowlist,
+  citations?: CitationRegistry,
 ): AgentTool<typeof Params> {
   return {
     ...WEB_SEARCH,
-    execute: async (_toolCallId, params, signal) => {
+    execute: async (toolCallId, params, signal) => {
       let results;
       try {
         results = await client.search(params.query, signal);
@@ -48,9 +50,11 @@ export function createWebSearchTool(
       // (PRD-12 §4.1 D1).
       for (const result of results) allowlist.add(result.url);
       const query = escapeEnvelopeText(params.query);
+      // The id sits outside the envelope, so nothing inside it can be mistaken for one (D11).
+      const prefix = citations?.issue("w", toolCallId, { query: params.query }) ?? "";
       if (results.length === 0) {
         return {
-          content: [{ type: "text", text: `No results for "${query}".` }],
+          content: [{ type: "text", text: `${prefix}No results for "${query}".` }],
           details: { query: params.query, count: 0 },
         };
       }
@@ -67,7 +71,7 @@ export function createWebSearchTool(
         content: [
           {
             type: "text",
-            text: `<web_search_results query="${query}">\n${rendered}\n</web_search_results>`,
+            text: `${prefix}<web_search_results query="${query}">\n${rendered}\n</web_search_results>`,
           },
         ],
         details: { query: params.query, count: results.length },

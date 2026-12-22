@@ -34,8 +34,13 @@ import { buildReport } from "./evaluate/report.ts";
  * the values below are A4's; the check is unchanged: the flag off moves neither.
  */
 
-const PHASE_1_PROMPT_HASH = "9b3097c77036";
-const PHASE_1_FLAG_OFF_CONDITION = "ab5747";
+// PRD-15 Phase 2 moved it from `9b3097c77036` (D7/D9 wording, `purpose`, the citation marker, the D8
+// fields, and §12 A4's table-first evidence wording), then §12 A6 from `a5830b7f6451` (entities
+// carry a role, not a verdict). The check is unchanged: the coverage flag off still moves nothing.
+const PHASE_1_PROMPT_HASH = "8774b5a3bbb9";
+// PRD-15 Phase 2 moved it from `ab5747`, with the prompt and submission hashes it folds in; §12 A6
+// moved it again, from `229289`, with the prompt hash.
+const PHASE_1_FLAG_OFF_CONDITION = "e838d5";
 
 const sentinel = createSentinelSourceBundle({
   connector: "mock",
@@ -51,6 +56,7 @@ const defender = createDefenderSourceBundle({
 
 const SUMMARY = {
   tpPercent: 1,
+  benignBasis: "rule-misfire" as const,
   tpReason: "r",
   fpPercent: 99,
   fpReason: "r",

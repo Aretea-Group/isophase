@@ -12,6 +12,9 @@
     "adelev@m365x816222.onmicrosoft.com",
     "Contoso Purchasing Data - Q1.xlsx"
   ],
+  "compromisedEntities": [
+    "adelev@m365x816222.onmicrosoft.com"
+  ],
   "discriminatingEvidence": [
     {
       "question": "Did any attempt against this account succeed?",

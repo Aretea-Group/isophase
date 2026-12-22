@@ -30,6 +30,8 @@ import {
   type BuiltReport,
   type Cell,
   type ConditionReport,
+  contractSummary,
+  submitRejectionsIn,
   gapsFor,
   READY_AT,
   runSetFingerprint,
@@ -140,6 +142,95 @@ function drawList(cell: Cell): string {
     .map((draw) => (draw.status === "failed" ? "✗" : String(draw.tpPercent ?? "?")))
     .toSorted((a, b) => a.localeCompare(b, undefined, { numeric: true }))
     .join(", ");
+}
+
+/**
+ * `submit_investigation` calls the tool rejected, per traced result (PRD-15 D14).
+ *
+ * A trace is `<runId>-<alertId>.jsonl`, looked for beside the run set and where the run recorded
+ * it. Read line by line and only the submit tool's `tool_execution_end` events are parsed, so a
+ * multi-megabyte transcript costs a scan and not a parse. A result without a trace has no entry.
+ */
+async function loadSubmitRejections(
+  runs: readonly InvestigationRun[],
+  runsDir: string,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  for (const run of runs) {
+    for (const result of run.results) {
+      const name = `${run.runId}-${result.alertId}.jsonl`;
+      const candidates = [join(runsDir, "traces", name)];
+      if (run.traceDir !== undefined) candidates.push(join(run.traceDir, name));
+      for (const path of candidates) {
+        const file = Bun.file(path);
+        // eslint-disable-next-line no-await-in-loop -- one transcript at a time keeps memory flat
+        if (!(await file.exists())) continue;
+        let text: string;
+        try {
+          // eslint-disable-next-line no-await-in-loop -- as above
+          text = await file.text();
+        } catch {
+          continue;
+        }
+        counts.set(`${run.runId}::${result.alertId}`, submitRejectionsIn(text));
+        break;
+      }
+    }
+  }
+  return counts;
+}
+
+function ratio(numerator: number, denominator: number): string {
+  return denominator === 0 ? "—" : `${numerator}/${denominator}`;
+}
+
+/**
+ * PRD-15 D14's columns under a condition: reported, never scored.
+ *
+ * Every figure is over the completed draws that record the contract, so a condition from before
+ * Phase 2 prints one line saying so rather than a row of zeros. Submit rejections come from the
+ * traces and are reported for every condition that has them (A2 compares them across arms).
+ */
+function printContract(cells: readonly Cell[]): void {
+  const c = contractSummary(cells);
+  const rejections =
+    c.traced === 0
+      ? "submit rejections — (no traces)"
+      : `submit rejections ${(c.submitRejections / c.traced).toFixed(2)}/run (${c.traced} traced)`;
+  if (c.runs === 0) {
+    console.info(`contract  — no draw records PRD-15's fields · ${rejections}`);
+    return;
+  }
+  const truths: [string, Verdict][] = [
+    ["malicious", "true-positive"],
+    ["benign", "false-positive"],
+    ["inconclusive", "inconclusive"],
+  ];
+  const split = truths
+    .map(([label, verdict]) => {
+      const entries = Object.entries(c.benignBasis[verdict]).toSorted(([a], [b]) =>
+        a.localeCompare(b),
+      );
+      return `${label}: ${entries.length === 0 ? "—" : entries.map(([basis, n]) => `${basis} ${n}`).join(", ")}`;
+    })
+    .join(" · ");
+  console.info(
+    `contract  ${c.runs} draws · citations ${ratio(c.citationsResolved, c.citationsResolved + c.citationsUnresolved)} resolved` +
+      ` · evidence cited ${ratio(c.evidenceCited, c.evidenceItems)}` +
+      ` · table match ${ratio(c.tableMatched, c.tableChecked)}` +
+      ` · Why uncited ${ratio(c.whyUncited, c.citationsRecorded)}`,
+  );
+  console.info(
+    `          victims not named affected ${ratio(c.victimsMissed, c.victimsExpected)}` +
+      ` · open question ${ratio(c.openQuestions, c.inconclusiveRuns)} on inconclusive`,
+  );
+  console.info(
+    `          wouldFlip ${(c.wouldFlipItems / c.runs).toFixed(1)}/draw` +
+      ` · not-checked ${ratio(c.wouldFlipNotChecked, c.wouldFlipItems)}` +
+      ` · not-seen without a resolved cite ${ratio(c.wouldFlipNotSeenUncited, c.wouldFlipNotSeen)}` +
+      ` · ${rejections}`,
+  );
+  console.info(`          benignBasis at <=40 by truth  ${split}`);
 }
 
 function printHeader(loaded: LoadedRuns, scenarios: Scenario[], scoredRunIds: string[]): void {
@@ -258,6 +349,8 @@ function printCondition(condition: ConditionReport, label: string, total: number
       (condition.totalCostUsd === undefined ? "" : ` · $${condition.totalCostUsd.toFixed(2)}`) +
       (floor === undefined ? "" : ` · noise floor ${floor.toFixed(3)}`),
   );
+
+  printContract(condition.cells);
 
   const short = condition.cells.filter((cell) => cell.draws.length < READY_AT).length;
   if (short > 0) {
@@ -535,7 +628,8 @@ if (loaded.runs.length === 0) {
 
 const verdicts = scenarios.map((scenario) => scenario.verdict).filter(isVerdict);
 const rate = baseRate(verdicts);
-const report = buildReport({ runs: loaded.runs, scenarios, baseRate: rate });
+const submitRejections = await loadSubmitRejections(loaded.runs, runsDir);
+const report = buildReport({ runs: loaded.runs, scenarios, baseRate: rate, submitRejections });
 const labels = labelsFor([...report.conditionsById.values()]);
 const scoredRunIds = report.conditions.flatMap((condition) => condition.runIds);
 

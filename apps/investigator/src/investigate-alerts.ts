@@ -55,7 +55,16 @@ function alertContext(alert: SecurityAlert): AlertContext {
 /** Spread the counters into a result, or nothing at all when the harness never reported any. */
 function recorded(
   metrics: InvestigationMetrics | undefined,
-): Pick<InvestigationResult, "turns" | "toolCalls" | "usage" | "queryOutcomes" | "schemaCoverage"> {
+): Pick<
+  InvestigationResult,
+  | "turns"
+  | "toolCalls"
+  | "usage"
+  | "queryOutcomes"
+  | "schemaCoverage"
+  | "citations"
+  | "citedQueries"
+> {
   if (metrics === undefined) return {};
   return {
     turns: metrics.turns,
@@ -63,6 +72,8 @@ function recorded(
     usage: metrics.usage,
     queryOutcomes: metrics.queryOutcomes,
     schemaCoverage: metrics.schemaCoverage,
+    ...(metrics.citations === undefined ? {} : { citations: metrics.citations }),
+    ...(metrics.citedQueries === undefined ? {} : { citedQueries: metrics.citedQueries }),
   };
 }
 

@@ -11,6 +11,13 @@
  * offsets, not payloads — so the detail view can read one event back on demand.
  */
 
+import {
+  classifyQueryOutcome,
+  queryArgument,
+  withoutCitationPrefix,
+  type QueryOutcomeClass,
+} from "@soc/contracts";
+
 const CHUNK_BYTES = 1 << 20;
 const NEWLINE = 0x0a;
 /** `{"at":"<iso>","type":"<name>"` fits comfortably; measured against every line of a 1,752-line file. */
@@ -56,7 +63,26 @@ export interface ToolCall {
   resultChars?: number;
   resultPreview?: string;
   result?: ByteRange;
+  /**
+   * What became of a `query_security_data` call (PRD-15 D4).
+   *
+   * From the harness's `query_step` event when the trace has one; otherwise the console's data
+   * layer applies the same `classifyQueryOutcome`, from `@soc/contracts`, to the recorded call and
+   * result — the one judgement about a result the console makes (AGENTS.md §10, ADR 018).
+   */
+  outcome?: QueryOutcomeClass;
+  /** True when `outcome` came from the harness rather than the console's own classification. */
+  outcomeRecorded?: boolean;
+  /** Rows the result returned, as the result reports them. Absent on errors. */
+  rows?: number;
+  /**
+   * The citation id the tool layer gave a successful call (PRD-15 D11): from `query_step` for a
+   * query, from the result's `[wN] ` prefix for a web call.
+   */
+  citationId?: string;
 }
+
+const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 
 export interface Turn {
   index: number;
@@ -87,6 +113,13 @@ export interface TraceIndex {
   alertMessage?: ByteRange;
   /** Byte offset after the last complete line, so a growing file can be resumed. */
   nextOffset: number;
+  /**
+   * `turn_start` events seen so far, so a resumed pass numbers the turn in flight correctly.
+   *
+   * Resuming from `turns.length` counted only *finished* turns, so on a live run every call in the
+   * turn still under way was filed one turn early — under "turn 0" for the first.
+   */
+  turnStarts?: number;
   /** Lines whose type prefix could not be read. Non-zero means the format moved. */
   unparsed: number;
 }
@@ -195,6 +228,23 @@ function partOf(content: unknown, type: "thinking" | "text"): string | undefined
   return joined === "" ? undefined : joined.slice(0, REASONING_PREVIEW_CHARS);
 }
 
+/** Rows a serialised query result returned: its own `returnedRows`, else its first table's rows. */
+function rowCount(raw: string): number | undefined {
+  // The citation prefix (PRD-15 D11) leads a Phase-2 result; the JSON starts after it.
+  const text = withoutCitationPrefix(raw);
+  const notice = text.indexOf("\n\nNOTE: this result was too large");
+  try {
+    const parsed = asRecord(JSON.parse(notice === -1 ? text : text.slice(0, notice)));
+    const returned = asRecord(parsed?.["truncation"])?.["returnedRows"];
+    if (typeof returned === "number") return returned;
+    const tables = parsed?.["tables"];
+    const rows = Array.isArray(tables) ? asRecord(tables[0])?.["rows"] : undefined;
+    return Array.isArray(rows) ? rows.length : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function num(value: unknown): number | undefined {
   return typeof value === "number" ? value : undefined;
 }
@@ -225,6 +275,7 @@ function emptyIndex(path: string, runId: string, alertId: string): TraceIndex {
     totals: { totalTokens: 0, cost: 0 },
     nextOffset: 0,
     unparsed: 0,
+    turnStarts: 0,
   };
 }
 
@@ -243,7 +294,7 @@ export async function indexTrace(path: string, previous?: TraceIndex): Promise<T
   for (const call of index.toolCalls) {
     if (call.endedAt === undefined) pending.set(call.toolCallId, call);
   }
-  let turn = index.turns.length;
+  let turn = index.turnStarts ?? index.turns.length;
 
   const lines = readLines(path, index.nextOffset);
   let next = await lines.next();
@@ -291,6 +342,7 @@ export async function indexTrace(path: string, previous?: TraceIndex): Promise<T
       }
       case "turn_start": {
         turn += 1;
+        index.turnStarts = turn;
         break;
       }
       case "turn_end": {
@@ -361,6 +413,35 @@ export async function indexTrace(path: string, previous?: TraceIndex): Promise<T
         call.resultChars = text.length;
         call.resultPreview = text.slice(0, RESULT_PREVIEW_CHARS);
         call.result = { offset, length: bytes.length };
+        if (call.toolName === "query_security_data") {
+          // Classified here, where the full result text is already in hand: the preview is cut at
+          // 4,000 characters and would not parse. A later `query_step` event overrides it.
+          if (call.outcome === undefined) {
+            call.outcome = classifyQueryOutcome({
+              query: queryArgument(call.args),
+              isError: call.isError,
+              text,
+            });
+          }
+          const rows = call.isError ? undefined : rowCount(text);
+          if (rows !== undefined) call.rows = rows;
+        } else if (!call.isError && WEB_TOOLS.has(call.toolName)) {
+          // A web call has no `query_step`; its id is the `[wN] ` the tool layer put in front of
+          // the result (ADR 018 §3). Read from the prefix only, never from the page text after it.
+          const cited = /^\[(w[1-9]\d*)\] /.exec(text)?.[1];
+          if (cited !== undefined) call.citationId = cited;
+        }
+        break;
+      }
+      case "query_step": {
+        // The harness's own record of a query call's class (PRD-15 D4). It follows the call's
+        // `tool_execution_end`, and wins over the console's re-classification of the same call.
+        const id = typeof event["toolCallId"] === "string" ? event["toolCallId"] : "";
+        const call = index.toolCalls.findLast((c) => c.toolCallId === id);
+        if (call === undefined || typeof event["outcome"] !== "string") break;
+        call.outcome = event["outcome"] as QueryOutcomeClass;
+        call.outcomeRecorded = true;
+        if (typeof event["citationId"] === "string") call.citationId = event["citationId"];
         break;
       }
       default:

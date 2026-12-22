@@ -119,8 +119,10 @@ describe("promptHash", () => {
     // the search-results-only `web_fetch` description are prompt changes, so new runs land in a
     // new condition. PRD-13 Phase 1 moved it from `1c005cb9a081` — skills as sections, the tool
     // repairs, the `source` enum and the coverage wording, in the one move D16 allows. §12 A4 moved
-    // it from `6c1ad4c4a457`: one active source, so no `source` argument.
-    expect(computePromptHash(sentinel)).toBe("f763a152bd38");
+    // it from `6c1ad4c4a457`: one active source, so no `source` argument. PRD-15 Phase 2 moved it
+    // from `f763a152bd38`: D7/D9 wording, `purpose`, the citation marker and the D8 fields. §12 A6
+    // moved it from `1b613d9e32fa`: entities carry a role, not a verdict.
+    expect(computePromptHash(sentinel)).toBe("d8988c29887c");
   });
 
   test("PRD-12 AC7 — Given the web-safety prompt changes, When the Sentinel prompt hash is computed, Then it differs from the pre-PRD-12 value", () => {

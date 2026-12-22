@@ -12,6 +12,9 @@
     "198.51.100.42",
     "203.0.113.77"
   ],
+  "compromisedEntities": [
+    "mirage"
+  ],
   "discriminatingEvidence": [
     {
       "question": "Where did this account come from?",

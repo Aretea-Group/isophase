@@ -5,6 +5,7 @@ import type { WebSearchClient } from "../clients/brave.ts";
 import type { WebFetchClient } from "../clients/fetch.ts";
 import type { InvestigationSummary } from "../contracts/summary.ts";
 import type { SecuritySourceProfile } from "../source-profile.ts";
+import type { CitationRegistry } from "./citations.ts";
 import {
   createGetSecuritySchemaTool,
   GET_SECURITY_SCHEMA,
@@ -29,6 +30,8 @@ export interface InvestigationToolDeps {
   onSubmit: (summary: InvestigationSummary) => void;
   /** Character budget for a single query result. */
   resultMaxChars?: number;
+  /** This investigation's citation ids (PRD-15 D11), shared by the query and web tools. */
+  citations?: CitationRegistry;
 }
 
 /**
@@ -86,9 +89,10 @@ export function createInvestigationTools(deps: InvestigationToolDeps): AgentTool
       descriptions.query,
       descriptions.queryParameter,
       deps.resultMaxChars,
+      deps.citations,
     ),
-    createWebSearchTool(deps.webSearch, allowlist),
-    createWebFetchTool(deps.webFetch, allowlist),
+    createWebSearchTool(deps.webSearch, allowlist, deps.citations),
+    createWebFetchTool(deps.webFetch, allowlist, deps.citations),
     createSubmitInvestigationTool(deps.onSubmit),
   ] as AgentTool[];
 }

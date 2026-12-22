@@ -242,9 +242,12 @@ describe("FixtureQL source contract", () => {
       },
       (context) => {
         contexts.push(context);
-        return fauxAssistantMessage(fauxToolCall("query_security_data", { query }), {
-          stopReason: "toolUse",
-        });
+        return fauxAssistantMessage(
+          fauxToolCall("query_security_data", { query, purpose: "check the alert" }),
+          {
+            stopReason: "toolUse",
+          },
+        );
       },
       (context) => {
         contexts.push(context);
@@ -402,6 +405,7 @@ describe("PRD-13 — two KQL sources sharing a skill", () => {
         return fauxAssistantMessage(
           fauxToolCall("query_security_data", {
             query: "DeviceEvents | take 1",
+            purpose: "check the alert",
             source: "DeviceEvents",
           }),
           { stopReason: "toolUse" },
@@ -412,6 +416,7 @@ describe("PRD-13 — two KQL sources sharing a skill", () => {
         return fauxAssistantMessage(
           fauxToolCall("query_security_data", {
             query: "DeviceEvents | take 1",
+            purpose: "check the alert",
             source: "defender",
           }),
           { stopReason: "toolUse" },
@@ -448,6 +453,7 @@ describe("PRD-13 — two KQL sources sharing a skill", () => {
       fauxAssistantMessage(
         fauxToolCall("query_security_data", {
           query: "DeviceEvents | project DeviceNme",
+          purpose: "check the alert",
           source: "defender",
         }),
         { stopReason: "toolUse" },

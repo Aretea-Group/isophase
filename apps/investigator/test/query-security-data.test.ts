@@ -47,13 +47,17 @@ describe("query_security_data selected profile", () => {
     expect(tool.description).toBe(TEST_SOURCE_PROFILE.queryToolDescription);
     expect(tool.parameters).toMatchObject({
       additionalProperties: false,
-      required: ["query"],
+      // `purpose` is required from PRD-15 Phase 2 (D8).
+      required: ["query", "purpose"],
       properties: {
         query: { description: TEST_SOURCE_PROFILE.queryParameterDescription },
       },
     });
 
-    const result = await tool.execute("call-1", { query: "MATCH NativeEvents RETURN opaque" });
+    const result = await tool.execute("call-1", {
+      query: "MATCH NativeEvents RETURN opaque",
+      purpose: "test",
+    });
     expect(received).toEqual(["MATCH NativeEvents RETURN opaque"]);
     expect(result.content).toEqual([{ type: "text", text: JSON.stringify(RESULT) }]);
     expect(result.details).toMatchObject({
@@ -93,7 +97,9 @@ describe("query_security_data selected profile", () => {
     );
     const query = "MATCH IdentitySessions RETURN device_trsut";
 
-    await expect(tool.execute("call-error", { query })).rejects.toThrow(FIXTURE_QUERY_ERROR);
+    await expect(tool.execute("call-error", { query, purpose: "test" })).rejects.toThrow(
+      FIXTURE_QUERY_ERROR,
+    );
     expect(fixture.source.queries).toEqual([query]);
   });
 });

@@ -7,7 +7,7 @@ import {
   QUERY_OUTCOME_CLASSES,
   queryArgument,
   type QueryOutcomeClass,
-} from "../src/query-outcomes.ts";
+} from "@soc/contracts";
 
 function failed(query: string, text: string) {
   return classifyQueryOutcome({ query, isError: true, text });

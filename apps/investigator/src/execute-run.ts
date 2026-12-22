@@ -109,6 +109,16 @@ export interface RunOptions {
   log?: (message: string) => void;
 }
 
+/**
+ * Pi's own events, as opposed to the harness's (`schema_coverage`, `query_step`).
+ *
+ * The harness's events belong to the trace; a caller following a run observes Pi's, as before
+ * PRD-13 and PRD-15 added them.
+ */
+function isPiEvent(event: HarnessEvent): event is AgentEvent {
+  return event.type !== "schema_coverage" && event.type !== "query_step";
+}
+
 function describe(error: unknown): { name: string; message: string } {
   if (error instanceof Error) return { name: error.name, message: error.message };
   return { name: "UnknownError", message: String(error) };
@@ -303,7 +313,7 @@ export async function executeRun(
           // publisher decides what to do with it; nothing here knows it means "incident".
           ...(alert?.caseId === undefined ? {} : { caseId: alert.caseId }),
         },
-        findingsComment(result.alertId, summary, publisher.maxBodyChars),
+        findingsComment(result.alertId, summary, publisher.maxBodyChars, result),
       );
       result.publication = {
         publisher: publisher.id,
@@ -424,7 +434,7 @@ export async function executeRun(
             return (event: HarnessEvent): void => {
               tracer.onEvent(event);
               // The harness's own events are the trace's; callers observe Pi's, as before.
-              if (event.type !== "schema_coverage") forward(alert, event);
+              if (isPiEvent(event)) forward(alert, event);
             };
           },
         }
@@ -435,7 +445,7 @@ export async function executeRun(
               const forward = options.onEvent;
               if (forward === undefined) return undefined;
               return (event: HarnessEvent): void => {
-                if (event.type !== "schema_coverage") forward(alert, event);
+                if (isPiEvent(event)) forward(alert, event);
               };
             },
           }),
