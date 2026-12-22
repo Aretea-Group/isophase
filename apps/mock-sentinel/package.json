@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@soc/contracts": "workspace:*",
-    "hono": "4.13.28",
+    "hono": "5.0.3",
     "zod": "4.6.7"
   }
 }
