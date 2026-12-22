@@ -14,7 +14,10 @@ import {
   entityRole,
   citationIds,
   isFailure,
-  lookedAtWindows,
+  checkCounts,
+  coverageText,
+  lookedAtBySource,
+  type LookedAtSource,
   queryArgument,
   stripCitations,
   type Lean,
@@ -30,7 +33,6 @@ import {
   incidentTime,
   lineText,
   plural,
-  severityTone,
   truncate,
   wrap,
   type Line,
@@ -224,7 +226,7 @@ function linkSpans(steps: Step[]): Span[] {
     if (group.length === 0) continue;
     if (spans.length > 0) spans.push({ text: " · ", tone: "dim" });
     spans.push({ text: group.map((step) => step.id).join(" "), tone: "accent" });
-    spans.push({ text: ` ${word}`, tone: "inconclusive" });
+    spans.push({ text: ` ${word}`, tone: "dim" });
   }
   spans.push({ text: " ▸", tone: "dim" });
   return spans;
@@ -246,13 +248,15 @@ export function leanTone(lean: Lean): Tone {
   }
 }
 
+/**
+ * The rule's severity, in body text.
+ *
+ * It was in severity colour, bold — so under a True positive two red words of different meaning
+ * sat a few lines apart. In the Case tab red is the call or a failure.
+ */
 function severityWord(facts: AlertFacts | undefined): Span {
   const tag = facts?.severityTag.trim() ?? "";
-  return {
-    text: tag === "" ? "—" : tag,
-    tone: severityTone(facts?.severity ?? "Unknown") ?? "dim",
-    bold: true,
-  };
+  return { text: tag === "" ? "—" : tag, ...(tag === "" ? { tone: "dim" as const } : {}) };
 }
 
 /** Line 2 of the Alert row: severity, start time, tactic and technique; the tactic drops first. */
@@ -269,7 +273,9 @@ function alertLine2(result: RunResult, facts: AlertFacts | undefined, width: num
     const text = ` · ${when}${tail === "" ? "" : ` · ${tail}`}`;
     if (spansWidth(head) + text.length <= width) return [...head, { text }];
   }
-  return [...head, { text: truncate(` · ${when}`, width - spansWidth(head)) }];
+  // `truncate` trims, so the separator's leading space goes back on outside it.
+  const room = width - spansWidth(head) - 1;
+  return room <= 0 ? head : [...head, { text: ` ${truncate(`· ${when}`, room)}` }];
 }
 
 interface Entity {
@@ -364,7 +370,61 @@ function names(literals: string[], value: string): boolean {
   });
 }
 
-/** Looked at (D17): the windows queried, the check counts, and any entity no query names. */
+/** Looked at's lines on the Case tab, the "not queried" line included (D3, §12 A7). */
+const LOOKED_AT_ROWS = 3;
+/** A source's name column, past which a table name is cut. */
+const SOURCE_NAME_WIDTH = 22;
+
+/**
+ * One source on one line: name, checks, span, then empty, failed and truncated (§12 A7). The span
+ * is cut first when the line is too wide, because the counts are what the line is for.
+ */
+function sourceSpans(coverage: LookedAtSource, nameWidth: number, width: number): Span[] {
+  const checks = `  ${plural(coverage.checks, "check")}`;
+  // Most telling first: the line drops from the end of this list when it is too wide.
+  const parts: { text: string; tone: Tone }[] = [
+    ...(coverage.failed > 0
+      ? [{ text: `${coverage.failed} failed`, tone: "failed" as const }]
+      : []),
+    ...(coverage.empty > 0 ? [{ text: `${coverage.empty} empty`, tone: "dim" as const }] : []),
+    ...(coverage.truncated > 0
+      ? [{ text: `${coverage.truncated} truncated`, tone: "dim" as const }]
+      : []),
+  ];
+  const tailWidth = (kept: typeof parts): number =>
+    kept.reduce((sum, part) => sum + 3 + part.text.length, 0);
+  // The source's name is what the line is about, so `truncated`, then `empty`, go before it is
+  // cut; `failed` stays. The name gives way only when that is still too wide.
+  let kept = parts;
+  while (kept.length > 1 && nameWidth + checks.length + tailWidth(kept) > width) {
+    kept = kept.slice(0, -1);
+  }
+  const name = Math.max(
+    Math.min(nameWidth, 8),
+    Math.min(nameWidth, width - checks.length - tailWidth(kept)),
+  );
+  const head: Span[] = [{ text: truncate(coverage.source, name).padEnd(name) }, { text: checks }];
+  // Shown in reading order — empty, failed, truncated — whatever was dropped.
+  const tail: Span[] = kept
+    .toSorted((a, b) => ORDER.indexOf(wordOf(a.text)) - ORDER.indexOf(wordOf(b.text)))
+    .flatMap((part) => [
+      { text: " · ", tone: "dim" as const },
+      { text: part.text, tone: part.tone },
+    ]);
+  const room = width - spansWidth(head) - spansWidth(tail) - 3;
+  // Whole or not at all: "Nov 1…" says less than nothing, and the detail keeps every span.
+  const span: Span[] =
+    coverage.span === undefined || coverage.span.length > room
+      ? []
+      : [{ text: " · ", tone: "dim" }, { text: coverage.span }];
+  return [...head, ...span, ...tail];
+}
+
+/** The order a source line reads its counts in. */
+const ORDER = ["empty", "failed", "truncated"];
+const wordOf = (text: string): string => text.split(" ")[1] ?? "";
+
+/** Looked at (D17, §12 A7): each source checked, the run's totals, and any entity no query names. */
 function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt | undefined {
   const { result, index } = input;
   const alertDay = alertDayOf(result.alert?.startTimeUtc, result.alert?.timeGenerated);
@@ -375,7 +435,14 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
   const detail: Line[] = [];
 
   // Line 1: windows of the steps that did not fail, widest first.
-  const sources: { kql: string; failed: boolean; step: string; source: string; outcome: string }[] =
+  const sources: {
+    kql: string;
+    failed: boolean;
+    step: string;
+    source: string;
+    outcome: string;
+    running: boolean;
+  }[] =
     index === undefined
       ? (result.citedQueries ?? [])
           .filter((entry) => entry.kql !== undefined)
@@ -385,31 +452,23 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
             step: entry.id,
             source: entry.source ?? "",
             outcome: entry.outcome ?? "",
+            running: false,
           }))
       : queries.map((call) => ({
           kql: input.isKql?.(call) === false ? "" : (queryOf(call) ?? ""),
           failed: call.outcome !== undefined && isFailure(call.outcome),
           step: String(call.seq),
+          // Looked at names a source by the tables its query reads; this is only the fallback
+          // for a query it cannot read, and the detail's step table.
           source:
             (call.args as { source?: unknown } | undefined)?.source === undefined
               ? summariseArgs(call, 24, "kql")
               : String((call.args as { source?: unknown }).source),
-          outcome: call.outcome ?? "",
+          // Ended without a class is `other`, as the totals count it; still running has none.
+          outcome: call.outcome ?? (call.endedAt === undefined ? "" : "other"),
+          running: call.endedAt === undefined,
         }));
-  if (sources.length > 0) {
-    // The comment's full form writes the same line from the same rules (§12 A3).
-    const windows = lookedAtWindows(sources, alertDay);
-    const prefix: Span[] = index === undefined ? [{ text: "cited only: ", tone: "dim" }] : [];
-    const packed = pack(
-      windows.map((name) => [{ text: name }]),
-      text - spansWidth(prefix),
-      1,
-      ", ",
-    );
-    if (windows.length > 0) rows.push([...prefix, ...(packed[0] ?? [])]);
-  }
-
-  // Line 2: the counts — the trace's own classes first, the artifact's counters otherwise.
+  // The run's totals — the trace's own classes first, the artifact's counters otherwise.
   let counts: Record<string, number> | undefined;
   if (index !== undefined && queries.length > 0) {
     counts = {};
@@ -420,30 +479,8 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
   } else if (result.queryOutcomes !== undefined) {
     counts = result.queryOutcomes;
   }
-  if (counts !== undefined) {
-    const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-    const failed = Object.entries(counts)
-      .filter(([name]) => isFailure(name as QueryOutcomeClass))
-      .reduce((sum, [, n]) => sum + n, 0);
-    const empty = counts["zero_rows"] ?? 0;
-    const truncated = counts["truncated"] ?? 0;
-    const line: Span[] = [{ text: plural(total, "check") }];
-    if (empty > 0)
-      line.push({ text: " · ", tone: "dim" }, { text: `${empty} empty`, tone: "inconclusive" });
-    line.push(
-      { text: " · ", tone: "dim" },
-      { text: `${failed} failed`, tone: failed > 0 ? "failed" : "dim" },
-    );
-    if (truncated > 0) {
-      line.push(
-        { text: " · ", tone: "dim" },
-        { text: `${truncated} truncated`, tone: "inconclusive" },
-      );
-    }
-    rows.push(line);
-  }
 
-  // Line 3: entities no query names — only with a trace, which holds every query.
+  // Entities no query names — only with a trace, which holds every query.
   let missing: Entity[] = [];
   if (index !== undefined && queries.length > 0) {
     const literals = queries.flatMap((call) => stringLiterals(queryOf(call) ?? ""));
@@ -451,16 +488,66 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
       (entity) =>
         !UNNAMEABLE_KINDS.has(entity.kind.toLowerCase()) && !names(literals, entity.value),
     );
-    if (missing.length > 0) {
-      const prefix: Span[] = [{ text: "not queried: ", tone: "inconclusive" }];
-      const packed = pack(
-        missing.map((entity) => [{ text: elide(entity.value, NOT_QUERIED_WIDTH) }]),
-        text - spansWidth(prefix),
-        1,
-        ", ",
-      );
-      rows.push([...prefix, ...(packed[0] ?? [])]);
-    }
+  }
+
+  // One line per source. An untraced run holds only its cited queries, so its source lines are
+  // the cited ones and a closing line gives the whole run's totals; the budget is shared.
+  // A call still running is not a check yet; an untraced entry with no class is not a failure.
+  const coverage = lookedAtBySource(
+    sources.flatMap((step) =>
+      step.running
+        ? []
+        : [
+            {
+              kql: step.kql,
+              source: step.source,
+              ...(step.outcome === "" ? {} : { outcome: step.outcome }),
+            },
+          ],
+    ),
+    alertDay,
+  );
+  const totals = index === undefined && counts !== undefined ? checkCounts(counts) : undefined;
+  const budget = Math.max(
+    1,
+    LOOKED_AT_ROWS - (missing.length > 0 ? 1 : 0) - (totals === undefined ? 0 : 1),
+  );
+  const shown = coverage.length > budget ? coverage.slice(0, budget - 1) : coverage;
+  const nameWidth = Math.min(
+    SOURCE_NAME_WIDTH,
+    Math.max(0, ...shown.map((entry) => entry.source.length)),
+  );
+  for (const entry of shown) rows.push(sourceSpans(entry, nameWidth, text));
+  if (coverage.length > shown.length) {
+    const rest = coverage.slice(shown.length).map((entry) => entry.source);
+    rows.push([
+      {
+        text: truncate(`+${rest.length} more: ${rest.join(", ")}`, text),
+        tone: "dim",
+      },
+    ]);
+  }
+  if (totals !== undefined) {
+    // The note says the lines above are the cited queries only — whole, or not at all.
+    // "in all" only beside source lines it adds up; alone, the totals are the whole row.
+    const line = shown.length > 0 ? `${totals} in all` : totals;
+    const noted = `${line} — sources from the cited queries`;
+    rows.push([
+      {
+        text: shown.length > 0 && noted.length <= text ? noted : truncate(line, text),
+        tone: "dim",
+      },
+    ]);
+  }
+  if (missing.length > 0) {
+    const prefix: Span[] = [{ text: "not queried: ", tone: "inconclusive" }];
+    const packed = pack(
+      missing.map((entity) => [{ text: elide(entity.value, NOT_QUERIED_WIDTH) }]),
+      text - spansWidth(prefix),
+      1,
+      ", ",
+    );
+    rows.push([...prefix, ...(packed[0] ?? [])]);
   }
   if (rows.length === 0) return undefined;
 
@@ -469,8 +556,15 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
     { text: "LOOKED AT", tone: "label" },
     { text: index === undefined ? "  · cited queries only" : "", tone: "dim" },
   ]);
+  for (const entry of coverage) {
+    detail.push([
+      { text: `  ${entry.source}`, tone: "heading" },
+      { text: `  ${coverageText(entry)}`, tone: "dim" },
+    ]);
+  }
+  if (coverage.length > 0) detail.push("");
   if (counts !== undefined && Object.keys(counts).length > 0) {
-    // Every class, not only line 2's empty, failed and truncated: the detail is where `syntax_error`
+    // Every class, not only the rows' empty, failed and truncated: the detail is where `syntax_error`
     // and `timeout` are told apart.
     const all = Object.entries(counts)
       .filter(([, n]) => n > 0)
@@ -514,7 +608,7 @@ function lookedAt(input: CaseInput, entities: Entity[], text: number): LookedAt 
   }
   detail.push("");
   for (const piece of wrap(
-    "A failed check's window was not looked at, so the Case row leaves it out.",
+    "A failed check's window was not looked at, so a source's span leaves it out.",
     text + 10,
   )) {
     detail.push([{ text: piece, tone: "dim" }]);
@@ -814,7 +908,7 @@ export function toCaseView(input: CaseInput): CaseView {
       steps.length > 0
         ? linkSpans(steps)
         : citationsOn
-          ? [{ text: "uncited", tone: "inconclusive" as const }]
+          ? [{ text: "uncited", tone: "dim" as const }]
           : undefined;
     const reserve = right === undefined ? 0 : spansWidth(right) + 1;
     const { lines } = clampText(stripCitations(raw), text, maxLines, reserve);
@@ -838,9 +932,9 @@ export function toCaseView(input: CaseInput): CaseView {
     const flipSteps: Step[] = [];
     for (const [at, item] of flips.entries()) {
       let status: Span[];
-      if (item.status === "not-checked") status = [{ text: "not checked", tone: "inconclusive" }];
+      if (item.status === "not-checked") status = [{ text: "not checked", tone: "dim" }];
       else if (item.cite === undefined || unresolved.has(item.cite)) {
-        status = [{ text: "not seen " }, { text: "uncited", tone: "inconclusive" }];
+        status = [{ text: "not seen " }, { text: "uncited", tone: "dim" }];
       } else {
         const step = resolve(item.cite);
         flipSteps.push(step);
@@ -854,22 +948,39 @@ export function toCaseView(input: CaseInput): CaseView {
                 { text: " ▸", tone: "dim" },
               ]
             : [
-                { text: `${word} `, tone: "inconclusive" },
+                { text: `${word} `, tone: "dim" },
                 { text: step.id, tone: "accent" },
                 { text: " ▸", tone: "dim" },
               ];
       }
-      const observation = truncate(item.expect, EXPECT_WIDTH);
+      // One row needs the full observation and status columns side by side. Narrower, the status
+      // drops under the observation: padded to a fixed column it ran past the pane edge and the
+      // terminal wrapped it to column 0 (live test, 100 columns).
+      // `width` is the text width the indent sits outside of, as in every Case row (D5: 68).
+      const sideBySide = width >= GUTTER + 2 + EXPECT_WIDTH + 2 + STATUS_WIDTH;
+      const observation = truncate(item.expect, sideBySide ? EXPECT_WIDTH : width - GUTTER - 2);
       const left: Span[] = [
         at === 0 ? label("WOULD FLIP", false) : blankGutter,
         { text: "· ", tone: "dim" },
         { text: observation },
       ];
-      const pad = Math.max(
-        2,
-        GUTTER + 2 + EXPECT_WIDTH + 2 + STATUS_WIDTH - spansWidth(left) - spansWidth(status),
-      );
-      flipLines.push([{ text: " ".repeat(INDENT) }, ...left, { text: " ".repeat(pad) }, ...status]);
+      if (sideBySide) {
+        const pad = Math.max(
+          2,
+          GUTTER + 2 + EXPECT_WIDTH + 2 + STATUS_WIDTH - spansWidth(left) - spansWidth(status),
+        );
+        flipLines.push([
+          { text: " ".repeat(INDENT) },
+          ...left,
+          { text: " ".repeat(pad) },
+          ...status,
+        ]);
+      } else {
+        flipLines.push(
+          [{ text: " ".repeat(INDENT) }, ...left],
+          [{ text: " ".repeat(INDENT) }, blankGutter, { text: "  " }, ...status],
+        );
+      }
     }
     rows.push({
       key: "flip",
@@ -950,7 +1061,36 @@ export function toCaseView(input: CaseInput): CaseView {
   if ((summary.researchDone ?? []).length > 0) blank("gap-collapsed");
   collapsibles(rows, input, alertDay, width, false);
 
-  return { rows, lean: assessment.lean };
+  return { rows: divided(rows, width), lean: assessment.lean };
+}
+
+/** The reasoning sections, which ran together with nothing between them (live test). */
+const REASONING = new Set(["mal", "ben", "why", "against", "flip", "open"]);
+
+/**
+ * A thin rule wherever the Case tab changes subject (PRD-15 §12 A8).
+ *
+ * The groups already had a blank line between them, which becomes the rule at no cost in rows. The
+ * reasoning sections — Why, Against, Would flip, Still open — had nothing between them and read as
+ * one block of text (live test); each gets a rule above it, one row apiece. In the `rule` colour,
+ * which is a separator and stands in for no state (PRD-3 §9.8).
+ */
+function divided(rows: CaseRow[], width: number): CaseRow[] {
+  const rule = (key: string): CaseRow => ({
+    key,
+    selectable: false,
+    cites: [],
+    lines: [[{ text: " ".repeat(INDENT) }, { text: "─".repeat(Math.max(0, width)), tone: "rule" }]],
+  });
+  const out: CaseRow[] = [];
+  for (const [at, row] of rows.entries()) {
+    const previous = rows[at - 1];
+    if (previous !== undefined && REASONING.has(row.key) && REASONING.has(previous.key)) {
+      out.push(rule(`rule-${row.key}`));
+    }
+    out.push(row.key.startsWith("gap-") ? rule(row.key) : row);
+  }
+  return out;
 }
 
 interface ItemContext {
@@ -981,7 +1121,7 @@ function itemRows(
         : absent.length > 0
           ? undefined
           : context.citationsOn && context.markUncited
-            ? [{ text: "uncited", tone: "inconclusive" as const }]
+            ? [{ text: "uncited", tone: "dim" as const }]
             : undefined;
     const body = stripCitations(raw);
     const reserve = right === undefined ? 0 : spansWidth(right) + 1;
@@ -1001,7 +1141,7 @@ function itemRows(
         blankGutter,
         { text: "  " },
         { text: first.id, tone: "accent" },
-        { text: ` ${outcomeWord(first.outcome) ?? ""}`, tone: "inconclusive" },
+        { text: ` ${outcomeWord(first.outcome) ?? ""}`, tone: "dim" },
         {
           text: ` · ${window}${absent.length > 1 ? ` +${absent.length - 1} more` : ""}`,
           tone: "dim",

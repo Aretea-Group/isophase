@@ -78,7 +78,8 @@ when("dashboard", () => {
     const output = frame();
 
     // "Alert", so only one thing on screen is called Case (PRD-15 D2).
-    expect(output).toContain("[3] Alert");
+    // The Case tab leads with the alert's facts, so pane [3] gives its rows to the run list.
+    expect(output).not.toContain("[3] Alert");
     expect(output).toContain("[2] Runs");
     expect(output).toContain("SOC ANALYST CONSOLE");
     expect(output).toContain("read-only");
@@ -93,7 +94,18 @@ when("dashboard", () => {
     expect(output).toContain("MED");
     expect(output).toContain("2021-10-23");
     expect(output).toContain("SOC-FW-RDP");
-    expect(output).toContain("CredentialAccess");
+    // The config screen takes over [4], so pane [3] stays up there (build review).
+    setup.mockInput.pressKey("c");
+    await setup.renderOnce();
+    expect(frame()).toContain("[3] Alert");
+    setup.mockInput.pressKey("c");
+    await setup.renderOnce();
+    expect(frame()).not.toContain("[3] Alert");
+    // The full tactic list lives in pane [3], which `3` brings back over the Case tab.
+    setup.mockInput.pressKey("3");
+    await setup.renderOnce();
+    expect(frame()).toContain("[3] Alert");
+    expect(frame()).toContain("CredentialAccess");
 
     // Pane [1] is the alert queue since PRD-5 §7. The title carries the un-run count rather than
     // claiming the pane holds only un-run alerts, which it does not.
@@ -367,10 +379,16 @@ when("tabs", () => {
     expect(output).toContain("INVESTIGATION");
     expect(output).toContain("get_security_schema");
     expect(output).toContain("SecurityEvent");
-    expect(output).toContain("submitted — True positive");
+    // Reasoning wraps to three lines a turn, so the submission sits below the first screen: walk
+    // the selection down to it, as an analyst would.
+    setup.mockInput.pressKey("4");
+    for (let step = 0; step < 11; step += 1) setup.mockInput.pressKey("j");
+    await setup.renderOnce();
+    const end = frame();
+    expect(end).toContain("submitted — True positive");
     // Turns, tokens and cost on one footer line; no step row carries a cost.
-    expect(output).toMatch(/turns · 11 calls ·/);
-    expect(output.split("\n").filter((line) => line.includes("$"))).toHaveLength(1);
+    expect(end).toMatch(/turns · 11 calls ·/);
+    expect(end.split("\n").filter((line) => line.includes("$"))).toHaveLength(1);
     unmount(setup, app);
   });
 

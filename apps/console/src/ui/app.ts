@@ -55,7 +55,7 @@ import { toTranscript, transcriptLines, type TranscriptBlock } from "../view/tra
 import { pendingLine, queueLines, runRows, scrollOffset, windowed } from "./panes/lists.ts";
 import { callArgsText, callDetail, configBody } from "./panes/main.ts";
 import { styled } from "./styled.ts";
-import { COLOR } from "./theme.ts";
+import { COLOR, setThemeMode, type ThemeMode } from "./theme.ts";
 
 type Tab = "case" | "investigation" | "raw";
 type Focus = 1 | 2 | 3 | 4;
@@ -160,13 +160,22 @@ function confirmVerb(kind: ComposeKind): string {
 }
 
 /**
- * Rows of the model list shown at once.
+ * Rows of the model list shown at once, when the terminal has room for them.
  *
  * The list is windowed rather than complete because the overlay floats over `[4]` and must not
- * grow past it. Eight is enough to read the shape of the catalogue without the confirm strip
- * leaving the box on a short terminal.
+ * grow past it. Eight is enough to read the shape of the catalogue.
  */
 const MODEL_LIST_HEIGHT = 8;
+
+/**
+ * The fewest rows the list shrinks to when the overlay does not fit the terminal.
+ *
+ * A fixed eight overflowed the box on a short terminal: the box clips at its border, the cursor
+ * walked down past the clip, and the visible rows never moved — `↓` looked dead. The window now
+ * shrinks to the room left (`render`), so the cursor stays on screen; three keeps a row of context
+ * on either side of it.
+ */
+const MODEL_LIST_MIN = 3;
 
 /** Public contract for the two terminal inputs that perform compose traversal. */
 export const COMPOSE_TAB_STOP_PROPAGATION_EXCEPTIONS = ["tab", "shift+tab"] as const;
@@ -573,6 +582,8 @@ interface ComposeState {
   modelFilter: string;
   /** Window offset for the model list, carried so it does not re-centre under the cursor. */
   modelOffset: number;
+  /** Rows the list window has at this terminal height. `render` sets it; `↑`/`↓` scroll by it. */
+  modelRows: number;
   /** Confirm defaults to Cancel: a modal dismissed by a held key is theatre (PRD-5 §12.4). */
   confirm: boolean;
   runId?: string;
@@ -783,6 +794,32 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
   const composeText = new TextRenderable(renderer, { id: "compose-text", fg: COLOR.text });
   composeBox.add(composeText);
   mainBox.add(composeBox);
+
+  /**
+   * Switch palettes and repaint what took a colour at construction.
+   *
+   * Spans read `COLOR` on every render, but the boxes and plain-text renderables above were given
+   * theirs once; without this they would keep the old theme's borders, titles and base text.
+   */
+  function applyTheme(mode: ThemeMode): void {
+    setThemeMode(mode);
+    header.fg = COLOR.label;
+    keyBar.fg = COLOR.dim;
+    for (const text of [caseText, runsText, alertsText, tabBar, mainText, composeText]) {
+      text.fg = COLOR.text;
+    }
+    for (const box of [caseBox, runsBox, alertsBox, mainBox]) box.titleColor = COLOR.title;
+    composeBox.borderColor = COLOR.accent;
+    composeBox.titleColor = COLOR.accent;
+    for (const scroll of [caseScroll, mainScroll]) {
+      scroll.verticalScrollBar.trackOptions = {
+        foregroundColor: COLOR.scrollThumb,
+        backgroundColor: COLOR.scrollTrack,
+      };
+    }
+  }
+  // Until the terminal answers, the dark palette — the one every theme before this was built for.
+  applyTheme(env.CONSOLE_THEME === "auto" ? (renderer.themeMode ?? "dark") : env.CONSOLE_THEME);
 
   content.add(sidebar);
   content.add(mainBox);
@@ -1014,12 +1051,27 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     }
   }
 
+  /**
+   * Whether pane [3] adds anything: not while [4] already shows the case facts.
+   *
+   * The Case tab and an alert from the queue both lead with them. Focusing [3] brings it back, so
+   * `3` never lands on a pane that is not there.
+   */
+  function caseFactsWanted(): boolean {
+    if (state.focus === 3) return true;
+    // The config and help screens take over [4], so the facts are on screen nowhere else.
+    if (state.screen !== "dashboard") return true;
+    return state.mainSource === "run" && state.tab !== "case";
+  }
+
   /** Rows a pane has at the current terminal size; zero means it is not drawn (see `layout`). */
   function paneRows(pane: Focus): number {
-    const geometry = layout(renderer.width, renderer.terminalHeight);
+    const geometry = layout(renderer.width, renderer.terminalHeight, caseFactsWanted());
     if (pane === 1) return geometry.alertsHeight;
     if (pane === 2) return geometry.runsHeight;
-    if (pane === 3) return geometry.caseHeight;
+    // Asked of [3] before focus moves to it, when it may be standing aside for the Case tab: what
+    // matters is whether it would fit once focused, which brings it back (`caseFactsWanted`).
+    if (pane === 3) return layout(renderer.width, renderer.terminalHeight, true).caseHeight;
     return 1;
   }
 
@@ -1065,7 +1117,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       return;
     }
 
-    const geometry = layout(width, height);
+    const geometry = layout(width, height, caseFactsWanted());
     const { narrow, sidebarWidth } = geometry;
 
     sidebar.visible = true;
@@ -1217,9 +1269,28 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     composeBox.visible = composing;
     if (composing && state.compose !== undefined) {
       const overlayWidth = Math.max(20, boxWidth - 8);
-      const lines = composeLines(state.compose, overlayWidth);
+      const boxHeight = Math.max(6, renderer.height - 6);
+      // Laid out at full list height, then shrunk a row at a time while the box would clip, so the
+      // row the cursor is on stays on screen (`MODEL_LIST_MIN`). Each pass starts from the offset
+      // the operator scrolled to: `modelListLines` writes the offset back, and a full-height pass
+      // clamping it would make ↑ drag the window instead of moving the cursor within it. One row at
+      // a time because shrinking below the list's length adds the "k of n" line.
+      const compose = state.compose;
+      const offset = compose.modelOffset;
+      const layOut = (listRows: number): Line[] => {
+        compose.modelRows = listRows;
+        compose.modelOffset = offset;
+        return composeLines(compose, overlayWidth);
+      };
+      let lines = layOut(MODEL_LIST_HEIGHT);
+      if (compose.field === MODEL_FIELD) {
+        for (let listRows = MODEL_LIST_HEIGHT - 1; listRows >= MODEL_LIST_MIN; listRows -= 1) {
+          if (lines.length + 2 <= boxHeight) break;
+          lines = layOut(listRows);
+        }
+      }
       composeText.content = styled(lines);
-      composeBox.height = Math.min(Math.max(6, lines.length + 2), Math.max(6, renderer.height - 6));
+      composeBox.height = Math.min(Math.max(6, lines.length + 2), boxHeight);
       composeBox.title = truncate(composeTitle(state.compose), Math.max(8, overlayWidth - 4));
     }
 
@@ -1316,7 +1387,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
   }
 
   /** Keep the selected Case row or Investigation step on screen (PRD-15 D2). */
-  function revealSelection(): void {
+  function revealSelection(retry = true): void {
     if (state.screen !== "dashboard" || state.mainSource !== "run") return;
     let top: number | undefined;
     let bottom: number | undefined;
@@ -1337,8 +1408,26 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     }
     if (top === undefined || bottom === undefined) return;
     const height = Math.max(1, mainScroll.height);
-    if (top < mainScroll.scrollTop) mainScroll.scrollTop = top;
-    else if (bottom > mainScroll.scrollTop + height) mainScroll.scrollTop = bottom - height;
+    let wanted: number | undefined;
+    if (top < mainScroll.scrollTop) wanted = top;
+    else if (bottom > mainScroll.scrollTop + height) wanted = bottom - height;
+    if (wanted === undefined) return;
+    mainScroll.scrollTop = wanted;
+    /**
+     * The box clamps to the content it last laid out. Leaving a detail swaps short content for the
+     * whole Case tab in the same tick, so a row below the old end landed off screen — escape from
+     * Found's detail showed the top of the tab, not the item (found once rules made the Case tab
+     * taller than a screen). Once layout has caught up, the position is worked out again.
+     */
+    // Recomputed then rather than replayed: before the first layout the pane's height is not
+    // known either, and a target worked out from it would be wrong. Once only, never a loop.
+    if (retry && mainScroll.scrollTop !== wanted) {
+      setTimeout(() => {
+        if (closed) return;
+        revealSelection(false);
+        renderer.requestRender();
+      }, 0);
+    }
   }
 
   function mainBody(paneWidth: number): Line[] {
@@ -1740,6 +1829,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       ...(seed === undefined ? {} : { model: seed }),
       modelFilter: "",
       modelOffset: 0,
+      modelRows: MODEL_LIST_HEIGHT,
       confirm: false,
     };
     render();
@@ -1788,7 +1878,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
         compose.modelOffset,
         modelCursor(compose),
         filteredModels(compose).length,
-        MODEL_LIST_HEIGHT,
+        compose.modelRows,
       );
     }
     render();
@@ -1819,7 +1909,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
         compose.modelOffset,
         modelCursor(compose),
         list.length,
-        MODEL_LIST_HEIGHT,
+        compose.modelRows,
       );
     }
     render();
@@ -2083,7 +2173,7 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
               compose.modelOffset,
               next,
               list.length,
-              MODEL_LIST_HEIGHT,
+              compose.modelRows,
             );
             render();
           }
@@ -2461,7 +2551,9 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
     }
 
     const cursor = modelCursor(compose);
-    const offset = scrollOffset(compose.modelOffset, cursor, list.length, MODEL_LIST_HEIGHT);
+    const offset = scrollOffset(compose.modelOffset, cursor, list.length, compose.modelRows);
+    // Kept, so the next `↑`/`↓` scrolls from the window on screen rather than the full-height one.
+    compose.modelOffset = offset;
     const rows: Line[] = list.map((model, at) => [
       { text: "              " },
       { text: at === cursor ? "▸ " : "  ", tone: "accent" as const },
@@ -2471,8 +2563,8 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
       },
     ]);
 
-    const shown = windowed(rows, offset, MODEL_LIST_HEIGHT);
-    const more = list.length > MODEL_LIST_HEIGHT || compose.modelFilter.trim() !== "";
+    const shown = windowed(rows, offset, compose.modelRows);
+    const more = list.length > compose.modelRows || compose.modelFilter.trim() !== "";
     return more
       ? [
           ...shown,
@@ -2786,7 +2878,17 @@ export async function runApp(options: AppOptions): Promise<AppHandle> {
 
   renderer.keyInput.prependListener("keypress", onKey);
   renderer.on("resize", render);
-  renderer.once("destroy", () => renderer.keyInput.off("keypress", onKey));
+  // The terminal reports its background after startup, and again whenever the analyst switches
+  // theme (mode 2031), so the palette follows it rather than being fixed at launch.
+  const onThemeMode = (mode: ThemeMode): void => {
+    applyTheme(mode);
+    render();
+  };
+  if (env.CONSOLE_THEME === "auto") renderer.on("theme_mode", onThemeMode);
+  renderer.once("destroy", () => {
+    renderer.keyInput.off("keypress", onKey);
+    renderer.off("theme_mode", onThemeMode);
+  });
 
   // The terminal must come back on every path, including a crash (PRD-3 §9.9).
   if (owned) {

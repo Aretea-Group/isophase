@@ -93,4 +93,10 @@ export {
   type Digest,
   type Window,
 } from "./digest.ts";
-export { checkCounts, lookedAtWindows } from "./looked-at.ts";
+export {
+  checkCounts,
+  coverageText,
+  lookedAtBySource,
+  type LookedAtSource,
+  type LookedAtStep,
+} from "./looked-at.ts";

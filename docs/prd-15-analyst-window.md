@@ -1359,6 +1359,11 @@ inconclusive draws asked an open question.
   the KQL, and `tablesRead` read no table from a parenthesised `union (T | …), (…)` leg. Both are
   fixed; re-measured, the second pilot reads 47%, not 35%, so the revision, not the fix, cleared
   the gate.
+- **A5 — 2026-12-21 — reasoning wraps to three lines a turn.** From the live test: on a narrow
+  pane the one dim reasoning line per turn (D4) ran out at the pane edge after a few words. It now
+  wraps inside the pane, hanging under the first word, and is cut with `…` after three lines.
+  Wrapping it in full would bury the steps — across the live-test runs the median thought is 450
+  characters and the longest 2,855 — and the Raw tab keeps every word.
 - **A6 — 2026-12-21 — entities carry a role, not a verdict.** From the live test: "Can we really say
   this as a level 1 agent?" Asked, the maintainer chose roles. A triage of a dozen queries does not
   establish compromise, and the label outran the call it sat under: "COMPROMISED" in red on a run
@@ -1371,3 +1376,24 @@ inconclusive draws asked an open question.
   written before A6 read through `entityRole`: `compromised` and `targeted-only` as `affected`,
   `attacker-controlled` as `source`, `clean` as `involved`. The prompt and submission hashes move,
   so new runs are a new condition; the harm check (AC18) has not been re-run on it.
+- **A7 — 2026-12-22 — Looked at is grouped by source.** From the live test: "the looked at looks
+  kind of useless". D17's first line listed the distinct time windows with no source beside them
+  ("any time, from Dec 19 15:21, 10:00–15:09, …" of what?), and its second line's "2 failed"
+  floated free of the table it failed on. Asked, the maintainer chose one line per source. Looked
+  at now gives each table the checks read (`T1 + T2` for a union, `search` for a search) one
+  line: its checks, the time they covered merged into one span, and its empty, failed and
+  truncated counts (`@soc/contracts` `lookedAtBySource`). Most checks come first, at most three
+  lines with "not queried" included, then "+k more". A failed check still counts and still leaves
+  the span. When a line is too wide, the span goes first, whole, then `truncated`, then `empty`,
+  and only then is the name cut; `failed` stays. An untraced run's lines are its cited queries',
+  closed by the run's totals "in all". The detail lists every source. The comment's full form
+  writes the same lines, each `cited: `. D17's "not queried" line is unchanged.
+- **A8 — 2026-12-22 — thin rules between the Case tab's sections.** From the live test: Why,
+  Against, Would flip and Still open ran together as one block of text. Each now has a thin rule
+  above it, and the blank lines that already separated the alert facts, the call, the reasoning
+  and the evidence are rules too, at no cost in rows (the `rule` colour, quieter than any text).
+  The three new rules cost a row each, which amends D5's first-screen budget and AC3: the
+  maximum-length run's block is 28 rows at 120×32, not 26, so its first Found item sits just below
+  the first screen. Typical runs are far shorter than that worst case. Rendering the taller tab
+  also showed that leaving a detail view with ⏎/esc did not scroll the selected row back into
+  view once the tab outgrew the pane; it now does.

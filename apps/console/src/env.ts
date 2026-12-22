@@ -22,6 +22,11 @@ export const env = createEnv({
     BENCHMARK_MAP_PATH: z.string().min(1).default("fixtures/benchmark-map.generated.json"),
     /** Ceiling on concurrent in-process runs — the only cost ceiling in the repo (PRD-5 §8). */
     CONSOLE_MAX_CONCURRENT_RUNS: z.coerce.number().int().positive().default(2),
+    /**
+     * Light or dark palette. `auto` follows the background the terminal reports and its later
+     * changes; the two fixed values are for terminals that never answer the query.
+     */
+    CONSOLE_THEME: z.enum(["auto", "dark", "light"]).default("auto"),
 
     // Used by console-started investigations; the configuration view exposes only safe fields.
     SENTINEL_CONNECTOR: z.enum(["mock", "azure"]).default("mock"),

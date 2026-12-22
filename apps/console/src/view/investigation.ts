@@ -19,6 +19,7 @@ import {
   plural,
   tokens,
   truncate,
+  wrap,
   type Line,
   type Span,
 } from "./format.ts";
@@ -26,6 +27,15 @@ import {
 /** Line 2's indent: the step number and citation id columns. */
 const ASKED_INDENT = 10;
 const SOURCE_WIDTH = 22;
+
+/**
+ * Lines a turn's reasoning may take before it is cut with `…`.
+ *
+ * It was one line (PRD-15 D2), and on a narrow pane that left a few words of each thought. Wrapped
+ * in full it would bury the steps: across the live-test runs the median thought is 450 characters
+ * and the longest 2,855. Three lines carry the gist; the Raw tab has every word.
+ */
+const REASONING_LINES = 3;
 
 export interface InvestigationView {
   lines: Line[];
@@ -167,17 +177,30 @@ export function toInvestigationView(input: InvestigationInput): InvestigationVie
       lastTurn = call.turn;
       const reasoning = turns.get(call.turn)?.thinkingPreview;
       const head = ` ┄ turn ${call.turn}`;
-      lines.push([
-        { text: head, tone: "dim" },
-        ...(reasoning === undefined
-          ? []
-          : [
-              {
-                text: ` · ${truncate(reasoning.replaceAll("**", ""), width - head.length - 3)}`,
-                tone: "dim" as const,
-              },
-            ]),
-      ]);
+      if (reasoning === undefined) lines.push([{ text: head, tone: "dim" }]);
+      else {
+        // Continuation lines hang under the first word, so the turn number stays the left edge.
+        const hang = head.length + 3;
+        // `wrap` returns nothing at width ≤ 0, which would drop the turn header with it.
+        const wrapped = wrap(
+          reasoning.replaceAll("**", "").replaceAll(/\s+/g, " "),
+          Math.max(1, width - hang),
+        );
+        const shown = wrapped.slice(0, REASONING_LINES);
+        if (wrapped.length > REASONING_LINES) {
+          shown[REASONING_LINES - 1] = truncate(`${shown[REASONING_LINES - 1]} …`, width - hang);
+        }
+        for (const [at, text] of shown.entries()) {
+          lines.push(
+            at === 0
+              ? [
+                  { text: head, tone: "dim" },
+                  { text: ` · ${text}`, tone: "dim" },
+                ]
+              : [{ text: `${" ".repeat(hang)}${text}`, tone: "dim" }],
+          );
+        }
+      }
     }
     const isSelected = steps.length === selected;
     const kql = input.isKql?.(call) ?? true;

@@ -119,11 +119,12 @@ when("PRD-15 AC1 — the tab strip", () => {
     const ui = await mount(join(FIXTURES, "runs"), join(FIXTURES, "traces"));
     try {
       expect(ui.frame()).toContain("CASE  ·  investigation  ·  raw ");
-      expect(ui.frame()).toContain("[3] Alert — 9f7f5623");
       const strip = ui.frame().split("\n")[2] ?? "";
       expect(strip).not.toMatch(/verdict|agent stream|activity|transcript/i);
       await ui.press("]");
       expect(ui.frame()).toContain("case  ·  INVESTIGATION  ·  raw");
+      // Pane [3] stands aside while the Case tab shows the same facts, and is back here.
+      expect(ui.frame()).toContain("[3] Alert — 9f7f5623");
       await ui.press("]");
       expect(ui.frame()).toContain("case  ·  investigation  ·  RAW");
       await ui.press("]");
@@ -147,19 +148,23 @@ when("PRD-15 AC2 — the Case tab on today's captured run", () => {
       expect(rows[at("ASSET")]).toContain("bob.jones");
       expect(rows[at("ENTITIES")]).toContain("account bob.jones · ip 203.0.113.50");
 
-      // Looked at: the distinct windows of the 11 query steps, widest first, and counts equal to
-      // the classifier's tally over the same trace.
-      expect(rows[at("LOOKED AT")]).toContain("any time, Dec 14–17, Dec 15, 16:39–24:00 +2 more");
+      // Looked at: one line per source the 11 query steps read, most checks first (§12 A7), and
+      // counts that add up to the classifier's tally over the same trace — none failed.
       const index = await indexTrace(join(FIXTURES, "traces", `${BOB}-${BOB_ALERT}.jsonl`));
       const queries = index.toolCalls.filter((call) => call.toolName === "query_security_data");
       expect(queries).toHaveLength(11);
       expect(queries.every((call) => call.outcome === "ok")).toBe(true);
-      expect(rows[at("LOOKED AT") + 1]).toContain("11 checks · 0 failed");
+      expect(rows[at("LOOKED AT")]).toMatch(/LOOKED AT\s+AWSCloudTrail\s+10 checks · any time$/);
+      const lookedAt = rows.slice(at("LOOKED AT"), at("AGENT SAYS")).join("\n");
+      const checks = [...lookedAt.matchAll(/(\d+) checks?\b/g)].map((match) => Number(match[1]));
+      expect(checks.reduce((sum, n) => sum + n, 0)).toBe(11);
+      expect(lookedAt).not.toContain("failed");
 
       expect(rows[at("AGENT SAYS")]).toContain("AGENT SAYS  False positive");
       // At 20% the leading side is benign: Why is fpReason (4 lines), Against is tpReason (2).
       expect(rows[at("WHY")]).toContain("The login is consistent with an authorized MFA-backed");
-      expect(at("AGAINST") - at("WHY")).toBe(4);
+      // Four lines of Why, then the rule above Against (§12 A8).
+      expect(at("AGAINST") - at("WHY")).toBe(5);
       expect(rows[at("AGAINST")]).toContain("The alert accurately identifies a successful AWS");
       expect(rows[at("AGAINST") + 1]).toMatch(/…$/);
       expect(rows[at("FOUND")]).toContain("AWSCloudTrail records a successful bob.jones");
@@ -271,7 +276,7 @@ function endsOnWord(line: string, source: string): boolean {
 }
 
 when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
-  test("Given the hand-written maximum-length run at 20% and 50%, When the Case tab renders at 120×32, Then the first-screen block fits 26 rows within 68 columns, every clamp ending on a word", async () => {
+  test("Given the hand-written maximum-length run at 20% and 50%, When the Case tab renders at 120×32, Then the first-screen block is 28 rows (26, plus §12 A8's three rules less one spare) within 68 columns, every clamp ending on a word", async () => {
     const path = join(FIXTURES, "max", "runs", `${MAX}.json`);
     const r = await result(path);
     const ui = await mount(join(FIXTURES, "max", "runs"), join(FIXTURES, "max", "traces"));
@@ -284,18 +289,25 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
       expect(rows[at("ENTITIES") + 2]?.trim()).toMatch(/\+5 more$/);
       // The fixture predates A6: its `compromised` reads as the role, `affected`.
       expect(rows[at("ENTITIES")]).toContain("svc-account-00@corp-s…-long-domain-n affected");
-      // Looked at: 2 lines (no trace), `cited only: ` leading and "+k more" ending line 1.
-      expect(rows[at("LOOKED AT")]).toMatch(/LOOKED AT\s+cited only: .* \+\d+ more$/);
-      expect(rows[at("LOOKED AT") + 1]).toContain("38 checks · 5 empty · 2 failed · 1 truncated");
-      expect(rows[at("LOOKED AT") + 2]?.trim()).toBe("");
+      // Looked at (§12 A7), no trace: one line per source the cited queries read — every cited
+      // query here reads SecurityEvent — then the run's own totals.
+      expect(rows[at("LOOKED AT")]).toMatch(
+        /LOOKED AT\s+SecurityEvent\s+8 checks · 1 empty · 1 truncated$/,
+      );
+      expect(rows[at("LOOKED AT") + 1]?.trim()).toBe(
+        "38 checks · 5 empty · 2 failed · 1 truncated in all",
+      );
+      // The gap before the call is a rule now (§12 A8).
+      expect(rows[at("LOOKED AT") + 2]?.trim()).toMatch(/^─+$/);
       expect(rows[at("AGENT SAYS")]).toContain("Likely benign — nothing malicious found");
       // Why 4 lines, Against 2, each ending "…" on a whole word.
-      expect(at("AGAINST") - at("WHY")).toBe(4);
-      expect(endsOnWord(rows[at("AGAINST") - 1]!.slice(14), r.summary!.fpReason!)).toBe(true);
-      expect(at("WOULD FLIP") - at("AGAINST")).toBe(2);
-      expect(endsOnWord(rows[at("WOULD FLIP") - 1]!.slice(14), r.summary!.tpReason!)).toBe(true);
+      // Each reasoning section has a rule above it (§12 A8): one row more apart than its lines.
+      expect(at("AGAINST") - at("WHY")).toBe(5);
+      expect(endsOnWord(rows[at("AGAINST") - 2]!.slice(14), r.summary!.fpReason!)).toBe(true);
+      expect(at("WOULD FLIP") - at("AGAINST")).toBe(3);
+      expect(endsOnWord(rows[at("WOULD FLIP") - 2]!.slice(14), r.summary!.tpReason!)).toBe(true);
       // Would flip: three one-line items, statuses right-aligned to column 68.
-      expect(at("STILL OPEN") - at("WOULD FLIP")).toBe(3);
+      expect(at("STILL OPEN") - at("WOULD FLIP")).toBe(4);
       const flips = rows.slice(at("WOULD FLIP"), at("WOULD FLIP") + 3);
       expect(flips[0]).toMatch(/not seen uncited$/);
       expect(flips[1]).toMatch(/truncated q5 ▸$/);
@@ -303,13 +315,15 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
       expect(new Set(flips.map((row) => row.length)).size).toBe(1);
       // Still open: the 85-character ask, at its D5 cap, in 2 lines, unclamped.
       expect(rows[at("STILL OPEN") + 1]).toContain("signed it off that night?");
-      // The first Found item: one line of text ending "…", then its absence line.
-      expect(endsOnWord(rows[at("FOUND")]!.slice(16), r.summary!.keyEvidence![0]!)).toBe(true);
-      expect(rows[at("FOUND") + 1]).toMatch(/q7 empty · Dec 8 10:00–11:15\s+▸$/);
-      expect(at("FOUND") + 2).toBeLessThanOrEqual(26);
+      // The first Found item: one line of text ending "…", then its absence line. With the rules
+      // it sits just below this worst-case run's first screen, so it is read from the view.
+      const all = caseText(r);
+      const found = all.findIndex((line) => line.includes("FOUND"));
+      expect(endsOnWord(all[found]!.slice(16), r.summary!.keyEvidence![0]!)).toBe(true);
+      expect(all[found + 1]).toMatch(/q7 empty · Dec 8 10:00–11:15\s+▸$/);
       expect(
         firstScreenRows(toCaseView({ result: r, live: false, width: 68, expanded: new Set() })),
-      ).toBe(25);
+      ).toBe(28);
       // Every Case row, the gutter included, within 68 columns (70 with the indent).
       for (const line of caseText(r)) expect(line.length).toBeLessThanOrEqual(70);
     } finally {
@@ -322,14 +336,14 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
     const lines = caseText(mid);
     const find = (needle: string): number => lines.findIndex((line) => line.includes(needle));
     expect(lines[find("AGENT SAYS")]).toContain("Undetermined");
-    expect(find("BENIGN") - find("MALICIOUS")).toBe(3);
-    expect(find("WOULD FLIP") - find("BENIGN")).toBe(3);
+    expect(find("BENIGN") - find("MALICIOUS")).toBe(4);
+    expect(find("WOULD FLIP") - find("BENIGN")).toBe(4);
     expect(
       firstScreenRows(toCaseView({ result: mid, live: false, width: 68, expanded: new Set() })),
-    ).toBeLessThanOrEqual(26);
+    ).toBeLessThanOrEqual(28);
   });
 
-  test("Given the same run with a hand-written 120-check trace, When the Case tab renders, Then Looked at takes 3 lines and the block fills the 26 rows exactly", async () => {
+  test("Given the same run with a hand-written 120-check trace, When the Case tab renders, Then Looked at names its one source within the width, keeps failed, and the block is 28 rows", async () => {
     const dir = await mkdtemp(join(tmpdir(), "prd15-max-"));
     try {
       const r = await result(join(FIXTURES, "max", "runs", `${MAX}.json`));
@@ -390,15 +404,16 @@ when("PRD-15 AC3 — the maximum-length run fits the first screen", () => {
       try {
         const rows = body(ui.frame());
         const at = (needle: string): number => rows.findIndex((row) => row.includes(needle));
-        expect(rows[at("LOOKED AT") + 1]).toMatch(
-          /120 checks · \d+ empty · \d+ failed · \d+ truncated/,
+        // One source, all 120 checks (§12 A7). At 68 columns its truncated count gives way before
+        // the source's name is cut; failed stays, and the detail keeps every count.
+        expect(rows[at("LOOKED AT")]).toMatch(
+          /LOOKED AT\s+SecurityEvent\s+120 checks · \d+ empty · \d+ failed$/,
         );
-        expect(rows[at("LOOKED AT") + 2]).toMatch(/not queried: svc-account-05@cor…\S+ \+2 more$/);
-        // The absence line sits on the 26th body row: the block fills the screen exactly.
+        expect(rows[at("LOOKED AT") + 1]).toMatch(/not queried: svc-account-05@cor…\S+ \+2 more$/);
+        // 25 rows before §12 A8; its three rules make 28.
         const index = await indexTrace(join(dir, "traces", `${MAX}-${MAX_ALERT}.jsonl`));
         const view = toCaseView({ result: r, index, live: false, width: 68, expanded: new Set() });
-        expect(firstScreenRows(view)).toBe(26);
-        expect(rows[25]).toMatch(/q7 empty ·/);
+        expect(firstScreenRows(view)).toBe(28);
         for (const line of view.rows.flatMap((row) => row.lines).map(lineText)) {
           expect(line.length).toBeLessThanOrEqual(70);
         }
@@ -627,8 +642,9 @@ when("PRD-15 AC5 — following a new-format trace live", () => {
         expect(live.find((row) => row.includes("AGENT SAYS"))).toMatch(
           /INVESTIGATING · 4 steps · latest: \[any time\] all events/,
         );
-        expect(live.find((row) => row.includes("checks"))).toContain(
-          "2 checks · 1 empty · 1 failed",
+        // Looked at counts what came back: the running call is not a check yet (§12 A7).
+        expect(live.find((row) => row.includes("LOOKED AT"))).toMatch(
+          /SecurityEvent\s+2 checks · any time · 1 empty · 1 failed$/,
         );
         expect(ui.frame()).toContain("▾ WHY THE ALERT FIRED");
         expect(ui.frame()).toContain("The rule fired on a shadow-copy deletion.");
@@ -793,12 +809,15 @@ when("PRD-15 AC21 — Looked at, from a trace", () => {
       try {
         const rows = body(ui.frame());
         const looked = rows.findIndex((row) => row.includes("LOOKED AT"));
-        // Line 1: the failed step's Dec 1 window is absent; the union query reads `unparsed`.
-        expect(rows[looked]).toContain("any time, 16:00–17:00, unparsed");
+        // One line per source, most checks first (§12 A7). SecurityEvent's span leaves out its
+        // failed step's Dec 1 window and counts the failure; with "not queried" taking a line, the
+        // other two sources share one.
+        expect(rows[looked]).toMatch(
+          /LOOKED AT\s+SecurityEvent\s+2 checks · 16:00–17:00 · 1 failed$/,
+        );
         expect(rows[looked]).not.toContain("Dec 1");
-        // Line 2 counts the failure.
-        expect(rows[looked + 1]).toContain("4 checks · 1 empty · 1 failed");
-        // Line 3: only the mailbox — SRV-CASE is named in another case, bob.jones@corp.com by
+        expect(rows[looked + 1]).toContain("+2 more: AWSCloudTrail, SigninLogs + AuditLogs");
+        // Then only the mailbox — SRV-CASE is named in another case, bob.jones@corp.com by
         // "bob.jones", union-only-user inside the union, and the cloud application is exempt.
         expect(rows[looked + 2]).toMatch(/not queried: victim-mailbox@corp\.com$/);
 
@@ -822,6 +841,9 @@ when("PRD-15 AC21 — Looked at, from a trace", () => {
           "victim-mailbox@corp.com",
           // The full counts, every class by name — the review's D2 finding.
           "2 ok · 1 empty · 1 unknown column",
+          // Every source, the ones the row folded into "+2 more" included.
+          "AWSCloudTrail  1 check · any time · 1 empty",
+          "SigninLogs + AuditLogs  1 check",
         ]) {
           expect(detail).toContain(needle);
         }
@@ -960,7 +982,12 @@ when("PRD-15 AC13 — a Phase-3 run on the Case tab", () => {
         expect(rows.join("\n")).toMatch(/q2 empty · 22:45–01:00\s+▸/);
         // `uncited` sits in the link column of Against's last line.
         expect(rows[rows.findIndex((text) => text.includes("AGAINST")) + 1]).toMatch(/uncited$/);
-        expect(row("LOOKED AT")).toMatch(/LOOKED AT\s+cited only: /);
+        // Untraced, Looked at's sources are the cited queries' (§12 A7).
+        expect(row("LOOKED AT")).toMatch(
+          /LOOKED AT\s+SecurityEvent\s+4 checks · Dec 11–12 · 1 empty/,
+        );
+        // This run records no outcome counters, so there are no totals to close on.
+        expect(rows.join("\n")).not.toContain("in all");
         expect(rows.join("\n")).not.toContain("not queried");
         // The 9th cited query, resolved but beyond the 8 kept.
         expect(rows.join("\n")).toContain("q9 not kept");
@@ -1165,6 +1192,37 @@ describe("PRD-15 §12 A6 — a run written with entity roles", () => {
       expect(detail).toContain("host · affected");
       expect(detail).toContain("ip · source");
       expect(detail).not.toMatch(/compromised|attacker-controlled/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+when("Would flip on a narrow pane", () => {
+  /**
+   * Padded to a fixed status column, a row needs 68 columns; at a 100-column terminal the pane has
+   * about 54, and the status ran past the edge and wrapped to column 0 (live test, 2026-12-21).
+   */
+  test("the status drops under its observation instead of running off the pane", async () => {
+    const root = await mkdtemp(join(tmpdir(), "prd15-narrow-"));
+    const runId = "01a2f333-0000-7000-8000-0000000000dd";
+    const alertId = "cccccccc-3333-3333-3333-333333333333";
+    try {
+      await Bun.write(
+        join(root, "runs", `${runId}.json`),
+        JSON.stringify(phase3Run(runId, alertId)),
+      );
+      const ui = await mount(join(root, "runs"), join(root, "traces"), 100, 40);
+      try {
+        const rows = ui.frame().split("\n");
+        const at = rows.findIndex((text) => text.includes("a second host with the same command"));
+        expect(at).toBeGreaterThan(0);
+        expect(rows[at]).not.toContain("not seen");
+        // Under the observation, inside pane [4]'s border, not at the terminal's left edge.
+        expect(rows[at + 1]).toMatch(/│\s{10,}not seen q4 ▸\s*│$/);
+      } finally {
+        ui.stop();
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }
