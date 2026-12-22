@@ -15,7 +15,8 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 
-function git(...args: string[]): { out: string; code: number } {
+/** `code` is null when a signal ended git; every assertion compares it with 0 or 1, so that fails. */
+function git(...args: string[]): { out: string; code: number | null } {
   const proc = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
   return { out: proc.stdout.toString().trim(), code: proc.exitCode };
 }
