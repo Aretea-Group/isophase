@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.2.0](https://github.com/Aretea-Group/isophase/compare/v1.1.0...v1.2.0) (2026-12-22)
+
+
+### Features
+
+* **console:** Looked at is one line per source — checks, span, and its empty and failed counts (PRD-15 §12 A7) ([0885d45](https://github.com/Aretea-Group/isophase/commit/0885d454196e145ef3b1e110b72438dc67569562))
+* **console:** the analyst window — Case, Investigation and Raw tabs (PRD-15 Phase 1) ([40c3336](https://github.com/Aretea-Group/isophase/commit/40c33362b1ac857c438056d86ec006451c039078))
+* **console:** thin rules between the Case tab's sections; leaving a detail keeps the selection in view (PRD-15 §12 A8) ([487107f](https://github.com/Aretea-Group/isophase/commit/487107fcc2dc1d1c7ce75e3fe5ca9fc53c8ad56a))
+* **contracts:** classifier, KQL text helpers, bands, assessment label and citation token move to @soc/contracts (PRD-15 Phase 1) ([ab2cece](https://github.com/Aretea-Group/isophase/commit/ab2cece9014d9d5beb48c635aecc2a6eeb03de5f))
+* **evaluate:** report PRD-15's contract columns and score the same (D14) ([4eb1eae](https://github.com/Aretea-Group/isophase/commit/4eb1eae08fa1259de4579c036914595bbbc54955))
+* **investigator:** entities carry a role, not a verdict — affected, source, involved, unknown (PRD-15 §12 A6) ([309d36e](https://github.com/Aretea-Group/isophase/commit/309d36e631f07ce48063ad985892bf12dcc97d0c))
+* **investigator:** evidence is written '&lt;Table&gt;: &lt;fact&gt; [qN]' and web pages stay out of it — the second D16 revision (PRD-15 §12 A4) ([7bbf162](https://github.com/Aretea-Group/isophase/commit/7bbf162b73e4152036d8c9d6b50715b333a82cc2))
+* **investigator:** harness records a query_step trace event for every query call (PRD-15 Phase 1, D4) ([889f3a9](https://github.com/Aretea-Group/isophase/commit/889f3a99ff80af8ad4388de259274c8beceb1ffe))
+* **investigator:** the agent's contract — purpose, citation ids, the D8 fields (PRD-15 Phase 2) ([d038c6c](https://github.com/Aretea-Group/isophase/commit/d038c6c1bddae1c18d9e79a1cf0f1ad3b56bfd47))
+* **investigator:** the comment carries PRD-15's new fields, and the full form a Looked at line ([0a6446f](https://github.com/Aretea-Group/isophase/commit/0a6446f60608c1c1b5590ebfebf5112b4be05758))
+* **investigator:** the comment states the agent's assessment in words, in the Case order (PRD-15 Phase 1, D12) ([ed9c24e](https://github.com/Aretea-Group/isophase/commit/ed9c24e1191b42e27f480c09d97c8d21a6942e8f))
+* **investigator:** the run record learns PRD-15's summary fields, citations and cited calls ([80915dc](https://github.com/Aretea-Group/isophase/commit/80915dc55b8de4ed351b0eb7a49ff038e8bd8c31))
+* PRD-15 — the analyst window and the assessment contract ([c5ccf52](https://github.com/Aretea-Group/isophase/commit/c5ccf52e7b337a5a38b7d7b68a00797f0c18dfda))
+
+
+### Bug Fixes
+
+* **comment-corpus:** AC8 checks only the renderer's own words; PRD-15 amendments A2 and A3, AC8 ticked — Phase 1 closed ([bc6ed43](https://github.com/Aretea-Group/isophase/commit/bc6ed4340e1a1de898fb2f80d302f321a35acef1))
+* **console:** a cited web step shows its search or URL and takes its id from the result's prefix; Looked at's detail lists every count; pane [3] is Alert in help — the PRD-15 build review ([4248d81](https://github.com/Aretea-Group/isophase/commit/4248d81a839cf9b179cab589c46ff5c3a0c46028))
+* **console:** a light palette, chosen from the background the terminal reports ([7de4a63](https://github.com/Aretea-Group/isophase/commit/7de4a633754896819cef96e2f1722c5a8df76150))
+* **console:** a rejected submission reads as rejected, with its first complaint; row counts skip the citation prefix; the AC12 pilot gate script ([56377ea](https://github.com/Aretea-Group/isophase/commit/56377eae18e6c363e27676a7c643b726fe1903ac))
+* **console:** a turn's reasoning wraps inside the Investigation pane, three lines at most ([d9903e2](https://github.com/Aretea-Group/isophase/commit/d9903e26e3a84265f402a775d92af20209046ddd))
+* **console:** build review of the live-test fixes — pane [3] on config and help, the picker keeps its scroll going up ([317efab](https://github.com/Aretea-Group/isophase/commit/317efabe87d6209bd5063561ebd11bed4beee840))
+* **console:** colour for the call and real problems only; quieter light text; pane [3] stands aside for the Case tab ([713be94](https://github.com/Aretea-Group/isophase/commit/713be941df964927799d8a567874786aa403ad2b))
+* **console:** light palette, colour by meaning, wrapping and a model picker that scrolls ([75cd31d](https://github.com/Aretea-Group/isophase/commit/75cd31d532e616f84582991f03a6d643c0ada602))
+* **console:** Looked at's full counts break between classes, never inside one ([75cb4b6](https://github.com/Aretea-Group/isophase/commit/75cb4b6d0c96700e5c519566c7fe90e9b1bfa463))
+* **console:** read runs written with entity roles — the console's schema still required `state` ([440e8d9](https://github.com/Aretea-Group/isophase/commit/440e8d98364e599aed8a46e65239f3767d0665af))
+* **console:** the live follow rule keeps its own flag, so `g` is not undone by the next step; AC13 ([af5db20](https://github.com/Aretea-Group/isophase/commit/af5db2030c6cf4de5b40add8289957d5a21d1272))
+* **console:** the model list shrinks to fit a short terminal so ↓ visibly moves; Claude 5.5 models are offered ([81111f8](https://github.com/Aretea-Group/isophase/commit/81111f8cd4f559b9601daccca4a56cf247ac7bf6))
+* **contracts:** citations read grouped ids, [q5, q8], and table match reads a union's tables — the D16 revision after the contract pilot ([9b38c67](https://github.com/Aretea-Group/isophase/commit/9b38c67b92c7447cac3bdababfdbbcb601ecd60d))
+* **contracts:** tablesRead reads a parenthesised union leg, and the pilot gate matches against the cited KQL — AC12 passes on the third pilot ([ee08a4f](https://github.com/Aretea-Group/isophase/commit/ee08a4fa16f8b75f60c8ed1eae1a0fa12b298a71))
+* **evaluate:** a run whose only draw failed stays in its arm's condition — the shape comes from the recorded submission hash ([b5bf3ac](https://github.com/Aretea-Group/isophase/commit/b5bf3ac4d685bb1d30053b798dbe589fec998c87))
+
 ## [1.1.0](https://github.com/Aretea-Group/isophase/compare/v1.0.2...v1.1.0) (2026-12-17)
 
 
