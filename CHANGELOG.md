@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.0](https://github.com/Aretea-Group/isophase/compare/v1.2.1...v1.3.0) (2026-12-29)
+
+
+### Features
+
+* **investigator:** the watch loop leaves a live sweep's alerts to it (PRD-16 §8 A1) ([95e37f7](https://github.com/Aretea-Group/isophase/commit/95e37f7cda426f83993ffaa0d278e7e7cf698059))
+* **investigator:** the watch loop retries unfinished alerts and reports its status (PRD-16) ([e6a31d9](https://github.com/Aretea-Group/isophase/commit/e6a31d9d60063ba2821370d70867ebc742dbfeb0))
+* **investigator:** the watch loop tries unfinished alerts again, across restarts (PRD-16 Phase 1) ([38704ba](https://github.com/Aretea-Group/isophase/commit/38704ba6bba24989e2f1f7da15b20ae507cd6ae5))
+* **investigator:** the watch loop writes a status file for a monitor (PRD-16 Phase 2) ([6b095b1](https://github.com/Aretea-Group/isophase/commit/6b095b1e6d8bebf93631da72c91c7e9ad3829237))
+
 ## [1.2.1](https://github.com/Aretea-Group/isophase/compare/v1.2.0...v1.2.1) (2026-12-22)
 
 
