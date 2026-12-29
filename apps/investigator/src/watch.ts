@@ -307,7 +307,7 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
   try {
     log(
       `[watch] ${[...history.values()].filter((entry) => entry.done).length} alert(s) done, ` +
-        `${waiting().length} waiting for another attempt, ${gaveUp().length} given up.`,
+        `${waiting().length} waiting, ${gaveUp().length} given up.`,
     );
 
     /**

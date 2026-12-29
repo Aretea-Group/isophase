@@ -344,7 +344,8 @@ the last one ended and when the next may start:
 | a run still `running` past its own timeout plus one minute | yes, a crash may be the alert's doing | the same |
 | a run still `running`, written more recently | not yet | the artifacts are read again when that time is up |
 | a result that ended in `InvestigationAbortedError` | no, somebody stopped it | at once after a restart |
-| an alert that was only planned | no, it never started | new, if the source still lists it |
+| an alert that was only planned, in a run that is over | no, it never started | new, if the source still lists it |
+| an alert that was only planned, in a run that may still be going | not yet | left to that run, and read again with it |
 
 After `WATCH_MAX_FAILURES_PER_ALERT` attempts, now counted across restarts and 4 by default, or when
 the last start is more than 7 days old, the loop gives the alert up. `isophase investigate --alert

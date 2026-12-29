@@ -307,6 +307,64 @@ test("Given the status file cannot be written, When the loop publishes, Then it 
   expect(logs[0]).toContain("could not write the status file");
 });
 
+const at = (minutes: number): string => new Date(START + minutes * MINUTE).toISOString();
+
+const finishedAt = (alertId: string, minutes: number) => ({
+  alertId,
+  status: "completed",
+  startedAt: at(minutes),
+  completedAt: at(minutes),
+});
+const writeSweep = (status: string, writtenAt: number, results: unknown[]): Promise<void> =>
+  writeFile(
+    join(runsDir, "sweep.json"),
+    JSON.stringify({
+      runId: "sweep",
+      startedAt: at(-5),
+      completedAt: at(writtenAt),
+      status,
+      plannedAlerts: ["s1", "s2", "s3", "s4"].map((alertId) => ({ alertId, alertTitle: "t" })),
+      limits: { maxTurns: 10, timeoutMs: 10 * MINUTE },
+      results,
+    }),
+  );
+
+describe("a sweep still going when the loop starts (PRD-16 §8 A1)", () => {
+  beforeEach(() => {
+    listed = ["s1", "s2", "s3", "s4", "new"];
+  });
+
+  test("Given it goes on and is then stopped, When the loop polls, Then its alerts are left to it and only what it never reached is taken", async () => {
+    await writeSweep("running", 0, [finishedAt("s1", 0)]);
+    const during = await runProcess(START + 5 * MINUTE);
+    expect(during.flatMap((report) => report.started)).toEqual(["new"]);
+    expect(during.at(-1)).toMatchObject({ retried: [], waiting: 3 });
+
+    // Still alive when its first deadline passes: a later write moves the deadline.
+    await writeSweep("running", 8, [finishedAt("s1", 0), finishedAt("s2", 8)]);
+    const later = await runProcess(START + 15 * MINUTE);
+    expect(later.flatMap((report) => report.started.concat(report.retried))).toEqual([]);
+
+    await writeSweep("interrupted", 16, [
+      finishedAt("s1", 0),
+      finishedAt("s2", 8),
+      finishedAt("s3", 16),
+    ]);
+    const after = await runProcess(START + 20 * MINUTE);
+    expect(after.flatMap((report) => report.started)).toEqual(["s4"]);
+    expect(after.flatMap((report) => report.retried)).toEqual([]);
+  });
+
+  test("Given it was killed, When its time is up in the same process, Then the alert it was on is retried and the rest are new", async () => {
+    await writeSweep("running", 0, [finishedAt("s1", 0)]);
+    const reports = await runProcess(START + 12 * MINUTE);
+
+    expect(reports.flatMap((report) => report.started)).toEqual(["new", "s3", "s4"]);
+    expect(reports.flatMap((report) => report.retried)).toEqual(["s2"]);
+    expect(await startsOf("s3")).toEqual([11]);
+  });
+});
+
 /** A fixture as if 1.2.1 had written it `by` milliseconds earlier. */
 async function age(name: string, by: number): Promise<void> {
   const text = await Bun.file(join(runsDir, name)).text();
@@ -348,7 +406,8 @@ describe("a runs directory written by 1.2.1 (PRD-16 AC6)", () => {
     ]);
     // The killed ones only once their own 20 minutes of timeout plus one are over.
     expect(reports[0]?.retried).not.toContain("killed-1");
-    expect(reports[0]).toMatchObject({ waiting: 2, gaveUp: 5 });
+    // Both killed runs, and the four alerts the killed sweep might still have been going to reach.
+    expect(reports[0]).toMatchObject({ waiting: 6, gaveUp: 5 });
     expect(lastStatus?.state).toBe("stopped");
     expect(lastStatus?.gaveUp.map((entry) => entry.reason)).toEqual(Array(5).fill("age"));
   });
@@ -357,10 +416,13 @@ describe("a runs directory written by 1.2.1 (PRD-16 AC6)", () => {
     listed = ["completed-1", "interrupted-1", "interrupted-3", "old-completed-1", "old-failed-1"];
     listed.push("killed-2", "old-killed-1", "old-interrupted-4");
 
-    const reports = await runProcess(START + MINUTE, LAB);
+    const reports = await runProcess(START + 10 * MINUTE, LAB);
 
-    expect(reports[0]?.started).toEqual(["interrupted-3", "killed-2", "old-interrupted-4"]);
+    expect(reports[0]?.started).toEqual(["interrupted-3", "old-interrupted-4"]);
     expect(reports[0]?.skippedAlreadyRun).toBe(3);
+    // The killed sweep's could still have been its own until its 21 minutes were over, at 14:03:35.
+    expect(await startsOf("killed-2")).toEqual([4]);
+    expect(reports.flatMap((report) => report.started)).toHaveLength(3);
   });
 
   test("Given each kind of unfinished run, When the history is read, Then a stop costs no attempt and no wait, and the others cost one", async () => {

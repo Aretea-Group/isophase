@@ -260,9 +260,12 @@ alert once more, run `isophase investigate --alert <id>`; when that completes, t
 loop that is already running notices at its next start, and lists the alert as given up until then.
 
 All of this is read from the artifacts in `RUNS_DIR`, so keep that directory across restarts. In a
-container, that means a volume. Do not start the loop while a sweep over several alerts (`isophase
-investigate` without `--alert`) is still writing there: both would investigate the alerts the sweep
-has not reached yet.
+container, that means a volume.
+
+If a sweep over several alerts (`isophase investigate` without `--alert`) is still going when the loop
+starts, the loop leaves that sweep's alerts to it and later takes what it did not get to. Do not start
+a sweep there while the loop is running: the loop does not notice it, and both would investigate the
+same alerts.
 
 `WATCH_SPEND_CEILING_USD` stops retries too, but it adds up completed investigations only. What a
 failed attempt cost is in its run artifact and does not count towards the ceiling.
@@ -295,7 +298,8 @@ counts and error class names, and never an alert title, an entity or anything th
 ```
 
 `state` is `polling`, `investigating` (then `investigating` names the alert and when it started),
-`waiting`, `backing-off` or `stopped`. `reason` is `attempts` or `age`, and `lastError` is missing when
+`waiting`, `backing-off` or `stopped`. An alert in `waiting` with 0 `attempts` belongs to a run that
+may still be going, and is looked at again at `nextAttemptAt`. `reason` is `attempts` or `age`, and `lastError` is missing when
 the last attempt was a crash. `gaveUp` keeps an alert for 30 days.
 
 What to alert on:

@@ -23,7 +23,7 @@ export interface AlertHistory {
   lastAttemptAt: number;
   /** Not to be tried before this time — or, while `unsettled`, not to be read again before it. */
   notBefore: number;
-  /** A run that may still be in progress. At `notBefore` the artifacts are read again. */
+  /** In a run that may still be going, or planned by one. At `notBefore` the artifacts are read again. */
   unsettled: boolean;
   /** The last start is too old to repeat (D6). Decided when the artifacts are read. */
   expired: boolean;
@@ -93,7 +93,7 @@ function time(value: string | undefined): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-/** PRD-16 D3, row by row. An alert that was only planned leaves no trace. */
+/** PRD-16 D3, row by row. An alert that was only planned leaves no trace, once its run is over. */
 function tracesOf(run: Artifact, now: number): Trace[] {
   const results = run.results ?? [];
   const traces: Trace[] = [];
@@ -111,9 +111,12 @@ function tracesOf(run: Artifact, now: number): Trace[] {
     });
   }
 
-  // Alerts are taken in planned order, so only the first one without a result can have been started.
   const finished = new Set(results.map((result) => result.alertId));
-  const alertId = (run.plannedAlerts ?? []).find((alert) => !finished.has(alert.alertId))?.alertId;
+  const open = (run.plannedAlerts ?? []).flatMap(({ alertId }) =>
+    alertId === undefined || finished.has(alertId) ? [] : [alertId],
+  );
+  // Alerts are taken in planned order, so only the first one without a result can have been started.
+  const [alertId] = open;
   if (alertId === undefined) return traces;
 
   const writtenAt = time(run.completedAt);
@@ -129,13 +132,13 @@ function tracesOf(run: Artifact, now: number): Trace[] {
   }
   if (run.status === "running") {
     const settlesAt = writtenAt + (run.limits?.timeoutMs ?? FALLBACK_TIMEOUT_MS) + STALE_GRACE_MS;
-    traces.push({
-      alertId,
-      outcome: now < settlesAt ? "running" : "failed",
-      startedAt: writtenAt,
-      endedAt: writtenAt,
-      settlesAt,
-    });
+    const at = { startedAt: writtenAt, endedAt: writtenAt, settlesAt };
+    if (now < settlesAt) {
+      // A sweep that is still going will reach the rest itself (PRD-16 §8 A1).
+      for (const id of open) traces.push({ alertId: id, outcome: "running", ...at });
+    } else {
+      traces.push({ alertId, outcome: "failed", ...at });
+    }
   }
   return traces;
 }
