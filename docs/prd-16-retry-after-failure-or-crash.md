@@ -1,6 +1,6 @@
 # PRD-16 — Retry after a failure or a crash
 
-**Status:** Approved — 2026-12-29, build approved ("Build the PRD below in this repository (Isophase), end to end. I have read it, and sending you this message is my build approval."); design reviewed 2026-12-29 (one round, six findings applied)
+**Status:** Approved — 2026-12-29, build approved ("Build the PRD below in this repository (Isophase), end to end. I have read it, and sending you this message is my build approval."); design reviewed 2026-12-29 (one round, six findings applied); build reviewed 2026-12-29
 **Depth:** Standard. One app, a handful of files, no new outside system. It reverses part of an accepted decision record
 and changes what an unattended loop does on its own, so it gets the full brief.
 **Produces:** ADR 013 §12 (amendment)
