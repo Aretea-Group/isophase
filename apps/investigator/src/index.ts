@@ -240,14 +240,25 @@ export async function main(argv: readonly string[]): Promise<void> {
    * The artifact stayed as the pre-investigation flush left it — `status: "running"`, which is what
    * a crash leaves too, so a clean stop cost the alert an attempt and a wait (PRD-16 D3).
    *
-   * The original intent survives intact: a second Ctrl-C exits at once, and the grace period is
+   * The original intent survives intact: a later second Ctrl-C exits at once, and the grace period is
    * bounded so a wedged provider cannot hold the terminal. `unref()` so a clean unwind is not
    * delayed by the timer itself.
    */
   const GRACE_MS = 15_000;
+  /**
+   * One stop can arrive twice. `bunx` passes SIGTERM on to this process, and a supervisor that
+   * signals the whole group (systemd's default) also sends it directly. Taken for a second Ctrl-C it
+   * would skip the cleanup and leave the run looking like a crash (PRD-16 D3).
+   */
+  const SAME_STOP_MS = 1_000;
+  let stoppedAt = 0;
   const stop = (signal: string): void => {
-    if (interrupted) process.exit(130);
+    if (interrupted) {
+      if (performance.now() - stoppedAt < SAME_STOP_MS) return;
+      process.exit(130);
+    }
     interrupted = true;
+    stoppedAt = performance.now();
     log(`\n[investigator] ${signal} — finishing the current write, then exiting.`);
     controller.abort();
     setTimeout(() => {
