@@ -22,7 +22,7 @@ import { selectPublisher } from "./publish.ts";
 import { readAlertHistory } from "./seen-alerts.ts";
 import { alertWindowOf, createSecuritySources, queryMaxRowsOf } from "./source-profile.ts";
 import { WatchStatusFile } from "./watch-status.ts";
-import { assertWatchWindow, runWatch } from "./watch.ts";
+import { assertWatchWindow, runWatch, unpricedCeilingWarning } from "./watch.ts";
 
 export interface CliArgs {
   alertId?: string;
@@ -323,6 +323,8 @@ export async function main(argv: readonly string[]): Promise<void> {
       `[watch] polling every ${env.WATCH_POLL_INTERVAL_MS} ms over ${env.WATCH_ALERT_WINDOW}, ` +
         `history from ${env.RUNS_DIR}/.`,
     );
+    const unpriced = unpricedCeilingWarning(config.provider, env.WATCH_SPEND_CEILING_USD);
+    if (unpriced !== undefined) log(unpriced);
 
     /**
      * The control socket comes up before the first poll and closes after the last (PRD-10 Phase 4).

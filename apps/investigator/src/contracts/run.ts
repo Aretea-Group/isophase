@@ -401,3 +401,8 @@ export type RunProvenance = z.infer<typeof RunProvenance>;
 export type InvestigationRunConfig = z.infer<typeof InvestigationRunConfig>;
 export type InvestigationResult = z.infer<typeof InvestigationResult>;
 export type InvestigationRun = z.infer<typeof InvestigationRun>;
+
+/** What a run cost, whatever its results came to. Absent usage counts as zero, not as free. */
+export function runCostUsd(run: InvestigationRun): number {
+  return run.results.reduce((total, result) => total + (result.usage?.costUsd ?? 0), 0);
+}

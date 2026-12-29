@@ -3,7 +3,7 @@ import type { SecurityAlert } from "@soc/contracts";
 
 import { BraveSearchClient } from "./clients/brave.ts";
 import { HttpWebFetchClient } from "./clients/fetch.ts";
-import type { InvestigationRun } from "./contracts/run.ts";
+import { runCostUsd, type InvestigationRun } from "./contracts/run.ts";
 import { InvestigationSupervisorError } from "./errors.ts";
 import { executeRun, type InvestigatorConfig, type InvestigatorDeps } from "./execute-run.ts";
 import { listAvailableModels, type ModelChoice } from "./model.ts";
@@ -107,8 +107,15 @@ export type ControlEvent =
     }
   | { type: "assistant_text"; runId: string; alertId: string; text: string }
   | { type: "run_completed"; runId: string; alertId: string; run: InvestigationRun }
-  | { type: "run_failed"; runId: string; alertId: string; error: { name: string; message: string } }
-  | { type: "run_cancelled"; runId: string; alertId: string };
+  | {
+      type: "run_failed";
+      runId: string;
+      alertId: string;
+      error: { name: string; message: string };
+      /** What it spent before it failed. Absent when nothing was started. */
+      costUsd?: number;
+    }
+  | { type: "run_cancelled"; runId: string; alertId: string; costUsd?: number };
 
 export interface InProcessControlOptions {
   config: InvestigatorConfig;
@@ -302,10 +309,12 @@ export class InProcessControl implements InvestigationControl {
       },
     })
       .then((run) => {
+        const costUsd = runCostUsd(run);
         if (entry.supervisorFault !== undefined) {
-          this.#emit({ type: "run_failed", runId, alertId, error: entry.supervisorFault });
+          const error = entry.supervisorFault;
+          this.#emit({ type: "run_failed", runId, alertId, error, costUsd });
         } else if (controller.signal.aborted) {
-          this.#emit({ type: "run_cancelled", runId, alertId });
+          this.#emit({ type: "run_cancelled", runId, alertId, costUsd });
         } else if (run.status === "failed") {
           /**
            * The sweep ran and produced nothing usable (ADR 013 §10).
@@ -325,6 +334,7 @@ export class InProcessControl implements InvestigationControl {
             runId,
             alertId,
             error: cause ?? { name: "InvestigationFailed", message: "The run produced no result." },
+            costUsd,
           });
         } else {
           this.#emit({ type: "run_completed", runId, alertId, run });

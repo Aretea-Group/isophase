@@ -8,6 +8,7 @@ import type { AlertHistory } from "../src/seen-alerts.ts";
 import {
   assertWatchWindow,
   runWatch,
+  unpricedCeilingWarning,
   WatchConfigurationError,
   type WatchOptions,
 } from "../src/watch.ts";
@@ -219,6 +220,30 @@ describe("the unattended loop (PRD-10 §4.2)", () => {
     expect(started).toEqual(["a1", "a2"]);
     expect(report?.haltedOnSpend).toBe(true);
     expect(logs.some((line) => line.includes("spend ceiling reached"))).toBe(true);
+  });
+
+  test.each(["run_failed", "run_cancelled"] as const)(
+    "Given investigations that end in %s, When their cost reaches the ceiling, Then the loop halts",
+    async (type) => {
+      const spends = (alertId: string): ControlEvent => {
+        const settled = { runId: `run-${alertId}`, alertId, costUsd: 0.4 };
+        return type === "run_failed"
+          ? { type, ...settled, error: { name: "InvestigationTimeoutError", message: "timed out" } }
+          : { type, ...settled };
+      };
+      const { control, started } = stubControl([alert("a1"), alert("a2"), alert("a3")], spends);
+
+      const [report] = await runWatch({ ...OPTIONS, spendCeilingUsd: 0.5 }, deps(control).deps);
+
+      expect(started).toEqual(["a1", "a2"]);
+      expect(report?.haltedOnSpend).toBe(true);
+    },
+  );
+
+  test("Given a spend ceiling, When the model has no price, Then the loop says the ceiling will not stop it", () => {
+    expect(unpricedCeilingWarning("llamacpp", 5)).toContain("the ceiling will not stop the loop");
+    expect(unpricedCeilingWarning("llamacpp", undefined)).toBeUndefined();
+    expect(unpricedCeilingWarning("anthropic", 5)).toBeUndefined();
   });
 
   test("AC10 — Given an alert that keeps failing, When it reaches the limit, Then it is given up, named, and not retried", async () => {
