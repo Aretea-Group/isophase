@@ -241,6 +241,11 @@ Full Pi transcripts are available per investigation behind `INVESTIGATOR_TRACE=t
 the artifact as JSONL. Off by default: the artifact is the durable, comparable output and a trace is
 a debugging aid for one run.
 
+The artifacts are also the unattended loop's only memory (ADR 013 §12). An alert is done when one of
+them holds a completed result; what else they show about it decides when the loop tries it again and
+when it gives it up. What the loop is doing goes to `runs/.watch/status.json`, for a monitor; nothing
+reads it back.
+
 A trace database remains the right answer once evaluation demonstrates it is needed. It has not.
 
 ## 5. Mock Sentinel REST Surface

@@ -1,0 +1,57 @@
+{
+  "runId": "3c0d9764-2ccd-4a44-87fd-f89f28b1df4d",
+  "startedAt": "2026-12-29T13:42:42.209Z",
+  "completedAt": "2026-12-29T13:42:42.243Z",
+  "status": "running",
+  "alertCount": 1,
+  "plannedAlerts": [
+    {
+      "alertId": "sigterm-1",
+      "alertTitle": "(removed)"
+    }
+  ],
+  "config": {
+    "thinkingLevel": "low",
+    "resultMaxChars": 40000,
+    "source": {
+      "kind": "microsoft-sentinel",
+      "connector": "mock-sentinel-rest",
+      "target": "http://localhost:8787",
+      "queryLanguage": "kql"
+    },
+    "sources": [
+      {
+        "kind": "microsoft-sentinel",
+        "connector": "mock-sentinel-rest",
+        "target": "http://localhost:8787",
+        "queryLanguage": "kql",
+        "id": "sentinel"
+      }
+    ],
+    "schemaCoverage": false,
+    "webSearchConfigured": false
+  },
+  "provenance": {
+    "promptHash": "8774b5a3bbb9",
+    "submissionHash": "adc1b8e6078a",
+    "piVersion": "core@1.1.0+ai@1.1.0",
+    "packageVersion": "1.2.1",
+    "instructionsLabel": "soc-triage-v14-analyst-window",
+    "corpus": {
+      "anchorUtc": "2026-12-19T15:21:23.960Z",
+      "offsetMs": 26968163960,
+      "telemetryRevision": "da6d06ffc59dd3eb1e7a2d58c401c2af2da79eeb",
+      "alertSetHash": "0f77c77e2d90",
+      "queryMaxRows": 500
+    }
+  },
+  "model": {
+    "provider": "anthropic",
+    "id": "claude-haiku-5-5"
+  },
+  "limits": {
+    "maxTurns": 20,
+    "timeoutMs": 1200000
+  },
+  "results": []
+}

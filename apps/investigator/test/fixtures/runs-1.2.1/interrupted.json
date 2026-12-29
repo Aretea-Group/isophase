@@ -1,0 +1,135 @@
+{
+  "runId": "01a2c209-0bf9-7633-85bc-7b96b9589257",
+  "startedAt": "2026-12-29T13:41:42.521Z",
+  "completedAt": "2026-12-29T13:42:35.748Z",
+  "status": "interrupted",
+  "alertCount": 5,
+  "plannedAlerts": [
+    {
+      "alertId": "interrupted-1",
+      "alertTitle": "(removed)"
+    },
+    {
+      "alertId": "interrupted-2",
+      "alertTitle": "(removed)"
+    },
+    {
+      "alertId": "interrupted-3",
+      "alertTitle": "(removed)"
+    },
+    {
+      "alertId": "interrupted-4",
+      "alertTitle": "(removed)"
+    },
+    {
+      "alertId": "interrupted-5",
+      "alertTitle": "(removed)"
+    }
+  ],
+  "config": {
+    "thinkingLevel": "low",
+    "resultMaxChars": 40000,
+    "source": {
+      "kind": "microsoft-sentinel",
+      "connector": "mock-sentinel-rest",
+      "target": "http://localhost:8787",
+      "queryLanguage": "kql"
+    },
+    "sources": [
+      {
+        "kind": "microsoft-sentinel",
+        "connector": "mock-sentinel-rest",
+        "target": "http://localhost:8787",
+        "queryLanguage": "kql",
+        "id": "sentinel"
+      }
+    ],
+    "schemaCoverage": false,
+    "webSearchConfigured": false,
+    "webSearchUsed": false
+  },
+  "provenance": {
+    "promptHash": "8774b5a3bbb9",
+    "submissionHash": "adc1b8e6078a",
+    "piVersion": "core@1.1.0+ai@1.1.0",
+    "packageVersion": "1.2.1",
+    "instructionsLabel": "soc-triage-v14-analyst-window",
+    "corpus": {
+      "anchorUtc": "2026-12-19T15:21:23.960Z",
+      "offsetMs": 26968163960,
+      "telemetryRevision": "da6d06ffc59dd3eb1e7a2d58c401c2af2da79eeb",
+      "alertSetHash": "0f77c77e2d90",
+      "queryMaxRows": 500
+    }
+  },
+  "model": {
+    "provider": "anthropic",
+    "id": "claude-haiku-5-5"
+  },
+  "limits": {
+    "maxTurns": 20,
+    "timeoutMs": 1200000
+  },
+  "results": [
+    {
+      "alertId": "interrupted-1",
+      "alertTitle": "(removed)",
+      "status": "completed",
+      "startedAt": "2026-12-29T13:41:42.577Z",
+      "completedAt": "2026-12-29T13:42:30.296Z",
+      "durationMs": 47719,
+      "summary": {
+        "tpPercent": 97,
+        "tpReason": "(removed)",
+        "fpPercent": 3,
+        "fpReason": "(removed)",
+        "whatHappened": "(removed)",
+        "keyEvidence": []
+      },
+      "turns": 10,
+      "toolCalls": {
+        "get_security_schema": 1,
+        "query_security_data": 4,
+        "web_search": 0,
+        "web_fetch": 0,
+        "submit_investigation": 7
+      },
+      "usage": {
+        "input": 22,
+        "output": 12498,
+        "cacheRead": 156622,
+        "cacheWrite": 24836,
+        "totalTokens": 193978,
+        "costUsd": 0.01092192
+      }
+    },
+    {
+      "alertId": "interrupted-2",
+      "alertTitle": "(removed)",
+      "status": "failed",
+      "startedAt": "2026-12-29T13:42:30.298Z",
+      "completedAt": "2026-12-29T13:42:35.745Z",
+      "durationMs": 5447,
+      "error": {
+        "name": "InvestigationAbortedError",
+        "message": "Investigation was cancelled by the caller."
+      },
+      "turns": 2,
+      "toolCalls": {
+        "get_security_schema": 1,
+        "query_security_data": 3,
+        "web_search": 0,
+        "web_fetch": 0,
+        "submit_investigation": 0
+      },
+      "usage": {
+        "input": 8,
+        "output": 742,
+        "cacheRead": 20624,
+        "cacheWrite": 4572,
+        "totalTokens": 25946,
+        "costUsd": 0.0011495400000000001
+      }
+    }
+  ]
+}

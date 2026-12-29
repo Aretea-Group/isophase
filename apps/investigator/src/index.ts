@@ -19,8 +19,9 @@ import {
   llamaServerConfigFromEnv,
 } from "./model.ts";
 import { selectPublisher } from "./publish.ts";
-import { readSeenAlertIds } from "./seen-alerts.ts";
+import { readAlertHistory } from "./seen-alerts.ts";
 import { alertWindowOf, createSecuritySources, queryMaxRowsOf } from "./source-profile.ts";
+import { WatchStatusFile } from "./watch-status.ts";
 import { assertWatchWindow, runWatch } from "./watch.ts";
 
 export interface CliArgs {
@@ -236,9 +237,8 @@ export async function main(argv: readonly string[]): Promise<void> {
    * The previous version called `process.exit(130)` immediately after `controller.abort()`, which
    * meant none of the asynchronous cleanup the abort is *for* ever ran: not `executeRun`'s
    * `flushQueued("interrupted")`, not `runWatch`'s shutdown of in-flight runs, not `server.close()`.
-   * The artifact stayed as the pre-investigation flush left it — `status: "running"` with the alert
-   * already in `plannedAlerts`, which `readSeenAlertIds` counts as seen, so the alert was consumed
-   * and never retried. That is the opposite of what §4.1 D3 promises.
+   * The artifact stayed as the pre-investigation flush left it — `status: "running"`, which is what
+   * a crash leaves too, so a clean stop cost the alert an attempt and a wait (PRD-16 D3).
    *
    * The original intent survives intact: a second Ctrl-C exits at once, and the grace period is
    * bounded so a wedged provider cannot hold the terminal. `unref()` so a clean unwind is not
@@ -308,10 +308,9 @@ export async function main(argv: readonly string[]): Promise<void> {
     // is bound and a console may already have attached (AC18).
     assertWatchWindow(watchOptions);
 
-    const seenAlertIds = await readSeenAlertIds(env.RUNS_DIR);
     log(
-      `[watch] ${seenAlertIds.size} alert(s) already have a run in ${env.RUNS_DIR}/ — ` +
-        `polling every ${env.WATCH_POLL_INTERVAL_MS} ms over ${env.WATCH_ALERT_WINDOW}.`,
+      `[watch] polling every ${env.WATCH_POLL_INTERVAL_MS} ms over ${env.WATCH_ALERT_WINDOW}, ` +
+        `history from ${env.RUNS_DIR}/.`,
     );
 
     /**
@@ -328,15 +327,20 @@ export async function main(argv: readonly string[]): Promise<void> {
     });
     log(`[watch] attach a console with: isophase console --attach ${server.path}`);
 
+    const status = new WatchStatusFile(env.RUNS_DIR, log);
     try {
       await runWatch(watchOptions, {
         control,
-        seenAlertIds,
+        readHistory: () =>
+          readAlertHistory(env.RUNS_DIR, Date.now(), securitySources.primary.profile),
+        now: Date.now,
+        onStatus: (snapshot) => status.publish(snapshot),
         sleep: (ms) => sleepUntilAborted(ms, controller.signal),
         log,
         signal: controller.signal,
       });
     } finally {
+      await status.close();
       await server.close();
     }
     return;

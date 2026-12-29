@@ -136,8 +136,11 @@ export function parseInvestigatorEnv(source: Record<string, string | undefined>)
       WATCH_WINDOW_INTERVAL_RATIO: z.coerce.number().positive().default(3),
       /** Stop when this much has been spent. Unset means no ceiling, which is a choice to make. */
       WATCH_SPEND_CEILING_USD: z.coerce.number().positive().optional(),
-      /** Park an alert after this many failed investigations, for the process lifetime (AC10). */
-      WATCH_MAX_FAILURES_PER_ALERT: z.coerce.number().int().positive().default(2),
+      /**
+       * Attempts per alert before the loop gives it up, counted across restarts (PRD-16 D4). Four
+       * attempts span about seven hours: 5 minutes, 1 hour and 6 hours apart.
+       */
+      WATCH_MAX_FAILURES_PER_ALERT: z.coerce.number().int().positive().default(4),
       /**
        * Vendor status strings to skip, comma-separated (PRD-10 §4.1 D11).
        *

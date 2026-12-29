@@ -1,0 +1,87 @@
+{
+  "runId": "01a2c208-fee1-7479-bd6c-0539974cb5bd",
+  "startedAt": "2026-12-29T13:41:39.169Z",
+  "completedAt": "2026-12-29T13:41:42.222Z",
+  "status": "failed",
+  "alertCount": 1,
+  "plannedAlerts": [
+    {
+      "alertId": "failed-1",
+      "alertTitle": "(removed)"
+    }
+  ],
+  "config": {
+    "thinkingLevel": "low",
+    "resultMaxChars": 40000,
+    "source": {
+      "kind": "microsoft-sentinel",
+      "connector": "mock-sentinel-rest",
+      "target": "http://localhost:8787",
+      "queryLanguage": "kql"
+    },
+    "sources": [
+      {
+        "kind": "microsoft-sentinel",
+        "connector": "mock-sentinel-rest",
+        "target": "http://localhost:8787",
+        "queryLanguage": "kql",
+        "id": "sentinel"
+      }
+    ],
+    "schemaCoverage": false,
+    "webSearchConfigured": false,
+    "webSearchUsed": false
+  },
+  "provenance": {
+    "promptHash": "8774b5a3bbb9",
+    "submissionHash": "adc1b8e6078a",
+    "piVersion": "core@1.1.0+ai@1.1.0",
+    "packageVersion": "1.2.1",
+    "instructionsLabel": "soc-triage-v14-analyst-window",
+    "corpus": {
+      "anchorUtc": "2026-12-19T15:21:23.960Z",
+      "offsetMs": 26968163960,
+      "telemetryRevision": "da6d06ffc59dd3eb1e7a2d58c401c2af2da79eeb",
+      "alertSetHash": "0f77c77e2d90",
+      "queryMaxRows": 500
+    }
+  },
+  "model": {
+    "provider": "anthropic",
+    "id": "claude-haiku-5-5"
+  },
+  "limits": {
+    "maxTurns": 20,
+    "timeoutMs": 3000
+  },
+  "results": [
+    {
+      "alertId": "failed-1",
+      "alertTitle": "(removed)",
+      "status": "failed",
+      "startedAt": "2026-12-29T13:41:39.203Z",
+      "completedAt": "2026-12-29T13:41:42.217Z",
+      "durationMs": 3014,
+      "error": {
+        "name": "InvestigationTimeoutError",
+        "message": "Investigation exceeded its 3000ms timeout without a valid submission."
+      },
+      "turns": 1,
+      "toolCalls": {
+        "get_security_schema": 1,
+        "query_security_data": 1,
+        "web_search": 0,
+        "web_fetch": 0,
+        "submit_investigation": 0
+      },
+      "usage": {
+        "input": 6,
+        "output": 369,
+        "cacheRead": 12148,
+        "cacheWrite": 5481,
+        "totalTokens": 18004,
+        "costUsd": 0.000991705
+      }
+    }
+  ]
+}

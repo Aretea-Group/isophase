@@ -69,6 +69,9 @@ numbers are the cap and the count received; `$count` itself is not among them.
 
 ### 4. One named read seam in the investigator, for `runs/` only
 
+**Amended by §12:** the read may now also happen while the loop runs, and returns a history instead
+of a set.
+
 `apps/investigator/test/ground-truth-isolation.test.ts` forbids any runtime file read by a computed
 path anywhere in `apps/investigator/src/`. `seen-alerts.ts` needs one: the deduplication half of
 PRD-10 D10 reads `runs/*.json` at watch startup, and that read is what lets the loop keep no cursor
@@ -84,6 +87,8 @@ already writes to; it runs in the CLI adapter before any investigation starts an
 second entry should be argued for as hard as this one.
 
 ### 5. The seen-set carries two things, and a failure releases one of them
+
+**Amended by §12:** the last paragraph is reversed. Across processes a failed run no longer wins.
 
 Not in PRD-10 at all, and subtle enough that it was a bug before it was a decision.
 
@@ -245,6 +250,8 @@ near-unreachable; correcting the design is left to a later phase rather than pat
 
 ### 10. A sweep that produced nothing is `failed`, and reaches the parking machinery
 
+**Amended by §12:** parking is now giving up after four spaced attempts, counted across restarts.
+
 **Amends** PRD-3 §7's status vocabulary and `apps/investigator/src/contracts/run.ts`.
 
 `InvestigationRun.status` documented `failed` as "the sweep that died before it could investigate
@@ -317,6 +324,51 @@ Three implementation notes that are not obvious:
 **Empty-queue backoff is dropped deliberately.** PRD-10 §4.2 promised it; one poll against a 150/min
 budget is cheap, and slowing down makes a new alert wait longer for no saving. Recorded here rather
 than left looking unimplemented.
+
+### 12. An unfinished alert is tried again, across restarts, from the artifacts alone
+
+**Added 2026-12-29 by PRD-16.** Reverses §5's last paragraph, widens §4 and replaces §10's parking.
+
+§5 let the artifact win across processes: any trace of an alert, finished or not, meant "seen". The
+artifact is written before the first model call, so a reboot, a deployment or an out-of-memory kill
+during an investigation dropped that alert for good, and two failures one poll apart did the same to
+an alert whose model endpoint was away for ten minutes. Nothing said so.
+
+**Done now means a completed result.** Every other trace is an attempt, and the artifacts stay the
+only memory. `readAlertHistory` derives per alert whether it is done, how many attempts it had, when
+the last one ended and when the next may start:
+
+| The artifact shows | Counts as an attempt | Then |
+|---|---|---|
+| a failed result, or a run that failed before it could start the alert | yes | again after 5 minutes, 1 hour, then 6 hours |
+| a run still `running` past its own timeout plus one minute | yes, a crash may be the alert's doing | the same |
+| a run still `running`, written more recently | not yet | the artifacts are read again when that time is up |
+| a result that ended in `InvestigationAbortedError` | no, somebody stopped it | at once after a restart |
+| an alert that was only planned, in a run that is over | no, it never started | new, if the source still lists it |
+| an alert that was only planned, in a run that may still be going | not yet | left to that run, and read again with it |
+
+After `WATCH_MAX_FAILURES_PER_ALERT` attempts, now counted across restarts and 4 by default, or when
+the last start is more than 7 days old, the loop gives the alert up. `isophase investigate --alert
+<id>` is the way to try once more, and a completed result makes the alert done. A retry is started by
+id, so it does not depend on the alert window; new alerts go first.
+
+**The alternative was a state file** with a retry queue in it. Rejected: it is a second truth that can
+disagree with the artifacts after a crash, which is the case this section is for.
+
+**What it does to the read seam (§4).** `seen-alerts.ts` is still the only file that reads artifacts.
+The loop may now call it again while it runs, to settle a run that may have been in progress. It
+returns ids, counts, times and error class names, never a path and nothing an artifact says about an
+alert's content; only `index.ts` and `watch.ts` import it, and the guard asserts that.
+
+**A clean stop reaches the running investigation.** `runWatch` called `control.shutdown()` after its
+loop ended, and the loop was waiting for the investigation. Measured on 1.2.1: SIGTERM waited out the
+15-second grace and left the artifact at `running`, which is what a crash leaves. The shutdown now
+hangs on the abort signal itself.
+
+**One refusal is not an attempt.** With every run slot taken by an attached console,
+`InProcessControl` refuses the loop's run with `run_failed` before anything starts and writes no
+artifact. The loop counted that towards parking. It no longer does: there is nothing on disk to
+derive it from, and nothing was tried.
 
 ## Consequences
 

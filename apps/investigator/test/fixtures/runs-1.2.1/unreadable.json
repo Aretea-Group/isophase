@@ -1,0 +1,54 @@
+{
+  "runId": "01a2c209-0b61-7444-b221-83ff0ada50db",
+  "startedAt": "2026-12-29T13:41:42.370Z",
+  "completedAt": "2026-12-29T13:41:42.379Z",
+  "status": "failed",
+  "error": {
+    "name": "SentinelApiError",
+    "message": "(removed)"
+  },
+  "alertCount": 1,
+  "plannedAlerts": [
+    {
+      "alertId": "unreadable-1",
+      "alertTitle": "(removed)"
+    }
+  ],
+  "config": {
+    "thinkingLevel": "low",
+    "resultMaxChars": 40000,
+    "source": {
+      "kind": "microsoft-sentinel",
+      "connector": "mock-sentinel-rest",
+      "target": "http://localhost:8787",
+      "queryLanguage": "kql"
+    },
+    "sources": [
+      {
+        "kind": "microsoft-sentinel",
+        "connector": "mock-sentinel-rest",
+        "target": "http://localhost:8787",
+        "queryLanguage": "kql",
+        "id": "sentinel"
+      }
+    ],
+    "schemaCoverage": false,
+    "webSearchConfigured": false
+  },
+  "provenance": {
+    "promptHash": "8774b5a3bbb9",
+    "submissionHash": "adc1b8e6078a",
+    "piVersion": "core@1.1.0+ai@1.1.0",
+    "packageVersion": "1.2.1",
+    "instructionsLabel": "soc-triage-v14-analyst-window"
+  },
+  "model": {
+    "provider": "anthropic",
+    "id": "claude-haiku-5-5"
+  },
+  "limits": {
+    "maxTurns": 20,
+    "timeoutMs": 1200000
+  },
+  "results": []
+}

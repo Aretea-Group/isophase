@@ -131,15 +131,18 @@ describe("ground-truth isolation", () => {
     /**
      * The one computed-path read in the investigator, named rather than assumed (PRD-10 §4.2).
      *
-     * `seen-alerts.ts` reads `runs/*.json` at watch startup to learn which alerts already have an
-     * artifact — the deduplication half of D10, and what lets the loop keep no cursor of its own.
+     * `seen-alerts.ts` reads `runs/*.json` to learn which alerts were started, which are done and
+     * when the others may be tried again — what lets the loop keep no cursor of its own. The loop
+     * calls it at startup and again to settle a run that may still have been in progress (ADR 013
+     * §12).
      * It is exempt for three reasons that must all still hold, or the exemption goes:
      *
      * 1. It reads only `env.RUNS_DIR`, the investigator's own output directory, which this process
      *    already writes to through `run-artifact.ts`. `fixtures/scenarios/` is not under it.
-     * 2. It runs in the CLI adapter before any investigation starts, and returns a `Set<string>` of
-     *    alert ids. No path it computes is handed onward, least of all to the agent.
-     * 3. Nothing in the harness, the tools or the prompt can reach it.
+     * 2. It returns alert ids, counts, times and error class names. No path it computes and nothing
+     *    an artifact says about an alert is handed onward, least of all to the agent.
+     * 3. Nothing in the harness, the tools or the prompt can reach it: only the CLI adapter and the
+     *    loop import it, which the last assertion below holds.
      *
      * Adding a second name here should feel expensive. The guard's value is that the list is short.
      */
@@ -154,5 +157,13 @@ describe("ground-truth isolation", () => {
     // The seam is only a seam while it exists: a rename that left the exemption behind would
     // silently re-open the whole tree.
     expect(files.some((f) => f.path.endsWith(READ_SEAM))).toBe(true);
+
+    const importers = files
+      .filter((f) => /from "[^"]*seen-alerts\.ts"/.test(f.text))
+      .map((f) => f.path.split("/apps/").at(-1));
+    expect(importers.toSorted()).toEqual([
+      "investigator/src/index.ts",
+      "investigator/src/watch.ts",
+    ]);
   });
 });
