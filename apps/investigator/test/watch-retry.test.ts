@@ -363,6 +363,36 @@ describe("a runs directory written by 1.2.1 (PRD-16 AC6)", () => {
     expect(reports[0]?.skippedAlreadyRun).toBe(3);
   });
 
+  test("Given each kind of unfinished run, When the history is read, Then a stop costs no attempt and no wait, and the others cost one", async () => {
+    // After the killed runs' 21 minutes, so every row of D3 has settled.
+    const history = await readAlertHistory(runsDir, START + 30 * MINUTE, LAB);
+
+    const stopped = history.get("interrupted-2");
+    expect(stopped).toMatchObject({ done: false, attempts: 0 });
+    expect(stopped?.notBefore).toBe(Date.parse("2026-12-29T13:42:35.745Z"));
+    for (const id of ["failed-1", "unreadable-1", "killed-1", "sigterm-1"]) {
+      const entry = history.get(id);
+      expect({ id, attempts: entry?.attempts }).toEqual({ id, attempts: 1 });
+      expect((entry?.notBefore ?? 0) - (entry?.lastAttemptAt ?? 0)).toBe(5 * MINUTE);
+    }
+    expect(history.has("interrupted-3")).toBe(false);
+  });
+
+  test("Given alerts given up more than 30 days ago, When the loop reports, Then they are no longer listed", async () => {
+    // 23 days on, the runs that were 8 days old are 31, and the recent ones are given up by age.
+    setSystemTime(new Date(START + 23 * DAY));
+    const [round] = await runProcess(START + 23 * DAY, LAB);
+
+    expect(round).toMatchObject({ retried: [], gaveUp: 5 });
+    expect(lastStatus?.gaveUp.map((entry) => entry.alertId).toSorted()).toEqual([
+      "failed-1",
+      "interrupted-2",
+      "killed-1",
+      "sigterm-1",
+      "unreadable-1",
+    ]);
+  });
+
   test("Given another primary source, When the history is read, Then completed alerts stay done and nothing is retried", async () => {
     const history = await readAlertHistory(runsDir, START, { ...LAB, target: "https://other" });
 

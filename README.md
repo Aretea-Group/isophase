@@ -256,10 +256,16 @@ without you doing anything, in the same process or after a restart:
 
 After `WATCH_MAX_FAILURES_PER_ALERT` attempts, about seven hours with the default, the loop gives the
 alert up. It also gives up an alert whose last start is more than 7 days old. To try a given-up
-alert once more, run `isophase investigate --alert <id>`; when that completes, the alert is done.
+alert once more, run `isophase investigate --alert <id>`; when that completes, the alert is done. A
+loop that is already running notices at its next start, and lists the alert as given up until then.
 
 All of this is read from the artifacts in `RUNS_DIR`, so keep that directory across restarts. In a
-container, that means a volume.
+container, that means a volume. Do not start the loop while a sweep over several alerts (`isophase
+investigate` without `--alert`) is still writing there: both would investigate the alerts the sweep
+has not reached yet.
+
+`WATCH_SPEND_CEILING_USD` stops retries too, but it adds up completed investigations only. What a
+failed attempt cost is in its run artifact and does not count towards the ceiling.
 
 ### Monitoring the loop
 
