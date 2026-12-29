@@ -21,6 +21,7 @@ import {
 import { selectPublisher } from "./publish.ts";
 import { readAlertHistory } from "./seen-alerts.ts";
 import { alertWindowOf, createSecuritySources, queryMaxRowsOf } from "./source-profile.ts";
+import { WatchStatusFile } from "./watch-status.ts";
 import { assertWatchWindow, runWatch } from "./watch.ts";
 
 export interface CliArgs {
@@ -326,17 +327,20 @@ export async function main(argv: readonly string[]): Promise<void> {
     });
     log(`[watch] attach a console with: isophase console --attach ${server.path}`);
 
+    const status = new WatchStatusFile(env.RUNS_DIR, log);
     try {
       await runWatch(watchOptions, {
         control,
         readHistory: () =>
           readAlertHistory(env.RUNS_DIR, Date.now(), securitySources.primary.profile),
         now: Date.now,
+        onStatus: (snapshot) => status.publish(snapshot),
         sleep: (ms) => sleepUntilAborted(ms, controller.signal),
         log,
         signal: controller.signal,
       });
     } finally {
+      await status.close();
       await server.close();
     }
     return;

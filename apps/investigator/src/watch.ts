@@ -4,6 +4,7 @@ import { alertWindowMs } from "@soc/sentinel-client";
 import { classifyPollError, nextDelayMs } from "./backoff.ts";
 import type { ControlEvent, InvestigationControl } from "./control.ts";
 import { retryDelayMs, type AlertHistory } from "./seen-alerts.ts";
+import type { WatchSnapshot } from "./watch-status.ts";
 
 /**
  * The unattended loop (PRD-10 §4.1 D2, §4.2).
@@ -61,6 +62,8 @@ export interface WatchDeps {
    */
   readHistory: () => Promise<Map<string, AlertHistory>>;
   now: () => number;
+  /** Told of every change of state, for the status file (PRD-16 D9). */
+  onStatus?: (snapshot: WatchSnapshot) => void;
   sleep: (ms: number) => Promise<void>;
   log: (message: string) => void;
   signal?: AbortSignal;
@@ -122,8 +125,16 @@ export interface CycleReport {
   backoffMs: number;
 }
 
-/** How long a given-up alert stays in the loop's reporting. */
+/** How long a given-up alert stays in the status file and the cycle line. */
 const GAVE_UP_REPORTED_MS = 30 * 24 * 60 * 60_000;
+
+const iso = (at: number): string => new Date(at).toISOString();
+
+const SETTLING_EVENTS: ReadonlySet<ControlEvent["type"]> = new Set([
+  "run_completed",
+  "run_failed",
+  "run_cancelled",
+]);
 
 const UNTRIED: AlertHistory = {
   done: false,
@@ -178,7 +189,33 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
       ([, entry]) => isGivenUp(entry) && now() - entry.lastAttemptAt <= GAVE_UP_REPORTED_MS,
     );
 
-  const unsubscribe = control.subscribe((event: ControlEvent) => {
+  const startedAt = iso(now());
+  let state: WatchSnapshot["state"] = "polling";
+  let lastSuccessfulPollAt: string | undefined;
+  let investigating: WatchSnapshot["investigating"];
+  const showStatus = (next?: WatchSnapshot["state"]): void => {
+    state = next ?? state;
+    deps.onStatus?.({
+      startedAt,
+      state,
+      ...(lastSuccessfulPollAt === undefined ? {} : { lastSuccessfulPollAt }),
+      ...(investigating === undefined ? {} : { investigating }),
+      waiting: waiting().map(([alertId, { attempts, notBefore }]) => ({
+        alertId,
+        attempts,
+        nextAttemptAt: iso(notBefore),
+      })),
+      gaveUp: gaveUp().map(([alertId, { attempts, lastAttemptAt, lastError }]) => ({
+        alertId,
+        attempts,
+        lastAttemptAt: iso(lastAttemptAt),
+        reason: attempts >= options.maxFailuresPerAlert ? "attempts" : "age",
+        lastError,
+      })),
+    });
+  };
+
+  const applyEvent = (event: ControlEvent): void => {
     if (event.type === "run_started") inFlight.set(event.runId, event.alertId);
     if (event.type === "run_completed") {
       inFlight.delete(event.runId);
@@ -220,6 +257,11 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
         );
       }
     }
+  };
+  const unsubscribe = control.subscribe((event: ControlEvent) => {
+    applyEvent(event);
+    // The rest is progress inside one investigation, which the status does not show.
+    if (SETTLING_EVENTS.has(event.type)) showStatus();
   });
 
   const investigate = async (alertId: string, alertTitle: string | undefined): Promise<void> => {
@@ -227,6 +269,8 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
     // Claim before starting: `start` returns immediately and the run reports through `subscribe`,
     // so without this the same alert could be started again before any artifact exists.
     inFlight.set(runId, alertId);
+    investigating = { alertId, startedAt: iso(now()) };
+    showStatus("investigating");
     const handle = control.start({
       runId,
       alertId,
@@ -234,6 +278,8 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
     });
     await handle.settled;
     inFlight.delete(runId);
+    // Shown with whatever comes next: another alert, the wait, or the stop.
+    investigating = undefined;
   };
 
   const spendCeilingReached = (alertId: string): boolean => {
@@ -287,9 +333,12 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
        * The wait goes through `deps.sleep`, the same injected seam the poll interval uses, so this
        * stays testable with no clock and honours an abort mid-backoff.
        */
+      showStatus("polling");
       let alerts: SecurityAlert[];
       try {
         alerts = await control.listAlerts();
+        lastSuccessfulPollAt = iso(now());
+        showStatus();
         if (pollFailures > 0) {
           log(`[watch] backoff left — the source answered after ${pollFailures} failed poll(s).`);
           pollFailures = 0;
@@ -316,6 +365,7 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
             `waiting ${delayMs} ms before the next poll.`,
         );
         reports.push({ ...emptyCycle(), backoffMs: delayMs });
+        showStatus("backing-off");
         await deps.sleep(delayMs);
         continue;
       }
@@ -427,12 +477,14 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
       if (report.haltedOnSpend) break;
       if (options.maxCycles !== undefined && cycle + 1 >= options.maxCycles) break;
       if (aborted()) break;
+      showStatus("waiting");
       await deps.sleep(options.pollIntervalMs);
     }
     /* eslint-enable no-await-in-loop */
   } finally {
     unsubscribe();
     deps.signal?.removeEventListener("abort", stopRunning);
+    showStatus("stopped");
   }
 
   return reports;

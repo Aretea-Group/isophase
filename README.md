@@ -190,7 +190,8 @@ clone's live smoke test (`AZURE_SENTINEL_LIVE_TEST=true bun test
 packages/sentinel-client/test/integration/azure.test.ts`) is the check there.
 
 That is the whole product path: the loop polls Defender for alerts created inside
-`WATCH_ALERT_WINDOW`, investigates each one exactly once, and records the finding.
+`WATCH_ALERT_WINDOW`, investigates each one to a finding once, and records it. What did not finish is
+tried again; see [When an investigation does not finish](#when-an-investigation-does-not-finish).
 
 **If nothing appears in `.data/runs/` after a few minutes, check the window first.**
 `WATCH_ALERT_WINDOW` defaults to `PT6H`, and on a quiet tenant a six-hour window is routinely
@@ -234,12 +235,85 @@ neither derives from the other. Quit the console with `q` — it detaches and th
 | `WATCH_ALERT_WINDOW` | `PT6H` | how far back each poll looks; overrides `DEFENDER_ALERT_WINDOW` |
 | `WATCH_SPEND_CEILING_USD` | unset | stop when this much has been spent; `--watch` only |
 | `WATCH_SKIP_STATUSES` | empty | vendor status values to skip, e.g. `resolved` |
-| `WATCH_MAX_FAILURES_PER_ALERT` | `2` | park an alert after this many failures |
+| `WATCH_MAX_FAILURES_PER_ALERT` | `4` | give an alert up after this many attempts, counted across restarts |
 | `WATCH_CONTROL_SOCKET` | `runs/control.sock`; `init` sets `.data/runs/control.sock` | where a console attaches |
 | `PUBLISH_FINDINGS` | `false` | **write findings to the source's case.** Off unless set |
 
 `WATCH_SKIP_STATUSES` is empty on purpose: a wrong default silently skips alerts. The loop prints
 the status values it saw in its first cycle, so set it from your tenant's own vocabulary.
+
+### When an investigation does not finish
+
+An alert is done when a run artifact holds a completed result for it. Anything else is tried again
+without you doing anything, in the same process or after a restart:
+
+- After a failure — a model timeout, a provider that is away, an alert that could not be read — the
+  loop waits 5 minutes, then 1 hour, then 6 hours. New alerts always go first.
+- After a crash, a kill or a reboot the same applies, once the dead run's own
+  `INVESTIGATOR_TIMEOUT_MS` plus one minute has passed. Until then it might still be running.
+- After a clean stop (`SIGTERM`, `SIGINT`) the interrupted alert is repeated at once and no attempt
+  is counted.
+
+After `WATCH_MAX_FAILURES_PER_ALERT` attempts, about seven hours with the default, the loop gives the
+alert up. It also gives up an alert whose last start is more than 7 days old. To try a given-up
+alert once more, run `isophase investigate --alert <id>`; when that completes, the alert is done.
+
+All of this is read from the artifacts in `RUNS_DIR`, so keep that directory across restarts. In a
+container, that means a volume.
+
+### Monitoring the loop
+
+The loop writes `RUNS_DIR/.watch/status.json` on every change and once a minute. It holds ids, times,
+counts and error class names, and never an alert title, an entity or anything the model wrote.
+
+```json
+{
+  "version": 1,
+  "updatedAt": "2026-12-29T14:07:31.120Z",
+  "startedAt": "2026-12-29T08:00:02.514Z",
+  "state": "waiting",
+  "lastSuccessfulPollAt": "2026-12-29T14:07:31.118Z",
+  "waiting": [
+    { "alertId": "…", "attempts": 1, "nextAttemptAt": "2026-12-29T14:11:40.002Z" }
+  ],
+  "gaveUp": [
+    {
+      "alertId": "…",
+      "attempts": 4,
+      "lastAttemptAt": "2026-12-29T13:20:09.731Z",
+      "reason": "attempts",
+      "lastError": "InvestigationTimeoutError"
+    }
+  ]
+}
+```
+
+`state` is `polling`, `investigating` (then `investigating` names the alert and when it started),
+`waiting`, `backing-off` or `stopped`. `reason` is `attempts` or `age`, and `lastError` is missing when
+the last attempt was a crash. `gaveUp` keeps an alert for 30 days.
+
+What to alert on:
+
+| Condition | Meaning |
+|---|---|
+| `updatedAt` older than 3 minutes | the process is dead, or was stopped if `state` is `stopped` |
+| `lastSuccessfulPollAt` older than an hour, or missing for that long | the source does not answer, or rejects the credential |
+| an entry in `gaveUp` you have not seen | an alert has no verdict and will not get one by itself |
+
+A poll waits for the investigation before it, so set the second limit above
+`WATCH_POLL_INTERVAL_MS` plus `INVESTIGATOR_TIMEOUT_MS`, and higher still if alerts arrive in bursts.
+
+**A new process starts a new file, without `lastSuccessfulPollAt`.** Under a supervisor that keeps
+restarting a loop with a bad credential, `updatedAt` therefore looks healthy. Let the monitor remember
+the last poll time it saw, or treat a missing one as unhealthy after a while.
+
+```bash
+# Exit 1 if the loop has not updated its status for 3 minutes. Needs jq.
+jq -e '(now - (.updatedAt | sub("\\.[0-9]+Z$"; "Z") | fromdate)) < 180' \
+  .data/runs/.watch/status.json
+```
+
+### Where the alerts come from
 
 If your alerts live in Microsoft Sentinel, they are reachable here only if the workspace is
 onboarded to the Defender portal — `isophase probe --only I` tells you whether it is.

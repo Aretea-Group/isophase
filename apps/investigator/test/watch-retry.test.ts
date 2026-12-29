@@ -16,6 +16,7 @@ import type { SecurityDataSource } from "@soc/sentinel-client";
 import type { InvestigationRun } from "../src/contracts/run.ts";
 import { InProcessControl } from "../src/control.ts";
 import { readAlertHistory, type PrimarySource } from "../src/seen-alerts.ts";
+import { WatchStatusFile, type WatchSnapshot } from "../src/watch-status.ts";
 import { runWatch, type CycleReport } from "../src/watch.ts";
 import { testSourceSet } from "./fixtures/source.ts";
 
@@ -60,6 +61,8 @@ let runsDir: string;
 let listed: string[];
 let readable: (id: string) => boolean;
 let modelFails: (id: string) => boolean;
+/** The last thing the loop would have put in the status file. */
+let lastStatus: WatchSnapshot | undefined;
 
 beforeEach(async () => {
   runsDir = await mkdtemp(join(tmpdir(), "isophase-retry-"));
@@ -147,6 +150,9 @@ async function runProcess(until: number, primary?: PrimarySource): Promise<Cycle
       control,
       readHistory: () => readAlertHistory(runsDir, Date.now(), set.primary.profile),
       now: Date.now,
+      onStatus: (snapshot) => {
+        lastStatus = snapshot;
+      },
       sleep: (ms) => {
         setSystemTime(new Date(Date.now() + ms));
         if (Date.now() >= until) controller.abort();
@@ -289,6 +295,18 @@ describe("retry after a failure (PRD-16)", () => {
   });
 });
 
+test("Given the status file cannot be written, When the loop publishes, Then it is logged and nothing throws", async () => {
+  await writeFile(join(runsDir, ".watch"), "a file where the directory should be");
+  const logs: string[] = [];
+  const file = new WatchStatusFile(runsDir, (message) => logs.push(message));
+
+  file.publish({ startedAt: "", state: "polling", waiting: [], gaveUp: [] });
+  await file.close();
+
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toContain("could not write the status file");
+});
+
 /** A fixture as if 1.2.1 had written it `by` milliseconds earlier. */
 async function age(name: string, by: number): Promise<void> {
   const text = await Bun.file(join(runsDir, name)).text();
@@ -331,6 +349,8 @@ describe("a runs directory written by 1.2.1 (PRD-16 AC6)", () => {
     // The killed ones only once their own 20 minutes of timeout plus one are over.
     expect(reports[0]?.retried).not.toContain("killed-1");
     expect(reports[0]).toMatchObject({ waiting: 2, gaveUp: 5 });
+    expect(lastStatus?.state).toBe("stopped");
+    expect(lastStatus?.gaveUp.map((entry) => entry.reason)).toEqual(Array(5).fill("age"));
   });
 
   test("Given the source still lists the never-started alerts of a stopped sweep, When the new loop starts, Then those are investigated and no completed or old one is", async () => {
