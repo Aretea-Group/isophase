@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.1](https://github.com/Aretea-Group/isophase/compare/v1.3.0...v1.3.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **investigator:** one stop delivered twice is still a clean stop ([412ab0f](https://github.com/Aretea-Group/isophase/commit/412ab0f26b7ebc961f9c8e0f66dfea24cbfb8aa0))
+* **investigator:** one stop delivered twice is still a clean stop ([7f428cb](https://github.com/Aretea-Group/isophase/commit/7f428cbb704637f5fdc7710c5351a302dac5068e))
+
 ## [1.3.0](https://github.com/Aretea-Group/isophase/compare/v1.2.1...v1.3.0) (2026-12-29)
 
 
