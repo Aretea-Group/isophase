@@ -2,6 +2,7 @@ import type { SecurityAlert } from "@soc/contracts";
 import { alertWindowMs } from "@soc/sentinel-client";
 
 import { classifyPollError, nextDelayMs } from "./backoff.ts";
+import { runCostUsd } from "./contracts/run.ts";
 import type { ControlEvent, InvestigationControl } from "./control.ts";
 import { retryDelayMs, type AlertHistory } from "./seen-alerts.ts";
 import type { WatchSnapshot } from "./watch-status.ts";
@@ -27,7 +28,7 @@ export interface WatchOptions {
    * investigated and nothing reports that they were missed.
    */
   windowIntervalRatio: number;
-  /** Stop when this much has been spent. Unattended means nobody notices the bill. */
+  /** Stop when this much has been spent, completed or not. Unattended means nobody notices the bill. */
   spendCeilingUsd?: number;
   /** Give an alert up after this many attempts, counted across restarts (PRD-16 D4). */
   maxFailuresPerAlert: number;
@@ -102,6 +103,24 @@ export function assertWatchWindow(options: WatchOptions): void {
         "Widen the window, shorten the interval, or lower the backoff ceiling.",
     );
   }
+}
+
+/**
+ * Say when the ceiling cannot do its job.
+ *
+ * A model behind `LLAMA_SERVER_*` has no price list, so its cost is recorded as $0. Right for a
+ * machine of one's own, and silently wrong for a paid service that speaks the same protocol.
+ */
+export function unpricedCeilingWarning(
+  provider: string,
+  spendCeilingUsd: number | undefined,
+): string | undefined {
+  if (provider !== "llamacpp" || spendCeilingUsd === undefined) return undefined;
+  return (
+    `[watch] WATCH_SPEND_CEILING_USD is set, but provider "llamacpp" has no price and every ` +
+    "investigation on it counts as $0, so the ceiling will not stop the loop. If " +
+    "LLAMA_SERVER_BASE_URL is a paid service, set a limit there."
+  );
 }
 
 /** What one cycle did, returned so the caller can assert on it and the loop can report it. */
@@ -224,11 +243,12 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
         done: true,
         lastAttemptAt: now(),
       });
-      spentUsd += runCostUsd(event);
+      spentUsd += runCostUsd(event.run);
     }
     if (event.type === "run_cancelled") {
       inFlight.delete(event.runId);
       cancelled.add(event.alertId);
+      spentUsd += event.costUsd ?? 0;
     }
     if (event.type === "run_failed") {
       inFlight.delete(event.runId);
@@ -238,6 +258,7 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
         log(`[watch] ${event.alertId} not started — ${event.error.message}`);
         return;
       }
+      spentUsd += event.costUsd ?? 0;
       const before = history.get(event.alertId) ?? UNTRIED;
       const attempts = before.attempts + 1;
       const entry: AlertHistory = {
@@ -510,9 +531,4 @@ function emptyCycle(): CycleReport {
 /** The vendor's own word, or the empty string — never normalised (ADR 010 §2). */
 function statusOf(alert: SecurityAlert): string {
   return alert.status ?? "";
-}
-
-/** What a completed run cost, summed across its results. Absent usage counts as zero, not as free. */
-function runCostUsd(event: Extract<ControlEvent, { type: "run_completed" }>): number {
-  return event.run.results.reduce((total, result) => total + (result.usage?.costUsd ?? 0), 0);
 }

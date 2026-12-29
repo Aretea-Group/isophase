@@ -669,10 +669,6 @@ call and failures, hid the duplicate pane [3] and fixed the narrow layouts. Stil
 
 Left open by PRD-16 (2026-12-29), which made the loop repeat unfinished alerts.
 
-* **Failed attempts do not count towards the spend ceiling.** `WATCH_SPEND_CEILING_USD` adds up
-  completed investigations only, because `run_failed` carries no cost. An alert that times out every
-  time can now cost four full budgets instead of two. The number is already in each failed result's
-  `usage`; the event has to carry it, also over the control socket.
 * **A sweep started while the loop runs is not noticed.** The loop reads the artifacts at its start
   and to settle a run that may still be going, so both investigate the same alerts. The README warns.
 * **Hold the queue while the model endpoint is away.** An outage longer than about seven hours ends in

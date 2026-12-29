@@ -267,8 +267,10 @@ starts, the loop leaves that sweep's alerts to it and later takes what it did no
 a sweep there while the loop is running: the loop does not notice it, and both would investigate the
 same alerts.
 
-`WATCH_SPEND_CEILING_USD` stops retries too, but it adds up completed investigations only. What a
-failed attempt cost is in its run artifact and does not count towards the ceiling.
+`WATCH_SPEND_CEILING_USD` stops retries too. Failed and cancelled investigations count towards it like
+completed ones, and it starts again at zero with every start of the loop. A self-hosted model has no
+price, so everything it does counts as $0 and the ceiling never stops it. The loop says so at its
+start. If `LLAMA_SERVER_BASE_URL` is a paid service, set a limit there.
 
 ### Monitoring the loop
 

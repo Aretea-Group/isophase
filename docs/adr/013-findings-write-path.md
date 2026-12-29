@@ -370,6 +370,10 @@ hangs on the abort signal itself.
 artifact. The loop counted that towards parking. It no longer does: there is nothing on disk to
 derive it from, and nothing was tried.
 
+**An attempt costs money whatever comes of it.** `run_failed` and `run_cancelled` carry `costUsd`, and
+the loop adds it to what `WATCH_SPEND_CEILING_USD` limits. Up to and including 1.3.1 only completed
+runs counted, so an alert that timed out four times cost four full budgets the ceiling never saw.
+
 ## Consequences
 
 `AGENTS.md` §2's "any write path" non-goal is gone and §3 gains a write-side rule: investigation
