@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.2](https://github.com/Aretea-Group/isophase/compare/v1.3.1...v1.3.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **investigator:** failed and cancelled attempts count towards the spend ceiling ([842e771](https://github.com/Aretea-Group/isophase/commit/842e771f98642ca3a18c5219ea9f5939a4109c83))
+* **investigator:** failed and cancelled attempts count towards the spend ceiling ([b477653](https://github.com/Aretea-Group/isophase/commit/b477653cce460b7e1240225e5716ebba5fa32f77))
+
 ## [1.3.1](https://github.com/Aretea-Group/isophase/compare/v1.3.0...v1.3.1) (2026-12-29)
 
 
