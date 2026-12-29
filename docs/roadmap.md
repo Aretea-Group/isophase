@@ -149,9 +149,10 @@ needs a small one. A verdict store is ground truth and needs the same one-way gu
 `fixtures/scenarios/`. Memory is also a persistent prompt-injection channel, so it waits for §4.
 
 **Resumable execution.** PRD-10 §4.1 D3 rejected a durable-execution runtime (Temporal-style
-workflows, crash-resumable mid-run state) and the reason should be read before anyone adds one: a
-crash mid-investigation leaves no artifact in `runs/`, so the next poll re-picks that alert. **The
-idempotency key already provides crash recovery.** What a durable runtime would add is resumption
+workflows, crash-resumable mid-run state) and the reason should be read before anyone adds one: the
+run artifacts already provide crash recovery. *True since PRD-16* (ADR 013 §12), 2026-12-29. Before
+it, the early artifact made the loop count a crashed alert as seen and drop it; now the loop starts it
+again, up to four times across restarts. What a durable runtime would add is resumption
 *within* a run — not restarting an investigation that died at turn 30 — which only becomes worth a
 server when a single run is expensive enough that repeating it hurts.
 
@@ -663,3 +664,17 @@ call and failures, hid the duplicate pane [3] and fixed the narrow layouts. Stil
 * **Empty sections.** Would flip and Still open are often empty on real runs (0.7 items a draw,
   and no open question on any of the 8 inconclusive draws). Decide whether that is a prompt problem
   or a display one: hide a section with nothing to say, or ask the agent harder.
+
+### 16. Unattended Loop Follow-Ups
+
+Left open by PRD-16 (2026-12-29), which made the loop repeat unfinished alerts.
+
+* **Failed attempts do not count towards the spend ceiling.** `WATCH_SPEND_CEILING_USD` adds up
+  completed investigations only, because `run_failed` carries no cost. An alert that times out every
+  time can now cost four full budgets instead of two. The number is already in each failed result's
+  `usage`; the event has to carry it, also over the control socket.
+* **A sweep started while the loop runs is not noticed.** The loop reads the artifacts at its start
+  and to settle a run that may still be going, so both investigate the same alerts. The README warns.
+* **Hold the queue while the model endpoint is away.** An outage longer than about seven hours ends in
+  alerts given up, each repeated by hand. A health check of the model before a round would wait
+  instead. Worth it if given-up alerts turn out to come in groups.
