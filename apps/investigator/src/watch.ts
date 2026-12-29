@@ -3,6 +3,7 @@ import { alertWindowMs } from "@soc/sentinel-client";
 
 import { classifyPollError, nextDelayMs } from "./backoff.ts";
 import type { ControlEvent, InvestigationControl } from "./control.ts";
+import { retryDelayMs, type AlertHistory } from "./seen-alerts.ts";
 
 /**
  * The unattended loop (PRD-10 §4.1 D2, §4.2).
@@ -27,7 +28,7 @@ export interface WatchOptions {
   windowIntervalRatio: number;
   /** Stop when this much has been spent. Unattended means nobody notices the bill. */
   spendCeilingUsd?: number;
-  /** Park an alert after this many failed investigations, for the process lifetime. */
+  /** Give an alert up after this many attempts, counted across restarts (PRD-16 D4). */
   maxFailuresPerAlert: number;
   /**
    * Vendor status strings to skip, supplied by the operator (PRD-10 §4.1 D11).
@@ -54,13 +55,12 @@ export interface WatchOptions {
 export interface WatchDeps {
   control: Pick<InvestigationControl, "listAlerts" | "start" | "subscribe" | "shutdown">;
   /**
-   * Alert ids that already have a run artifact, read once at startup (PRD-10 §4.2 step 3).
-   *
-   * A set rather than a directory scan per cycle: the loop owns it for its lifetime and adds to it
-   * as runs complete. Passed in because reading `runs/` is the caller's business — the CLI has a
-   * directory, a test has a literal.
+   * What the run artifacts say about each alert (PRD-16 D2). Called once before the first poll, and
+   * again only to settle a run that may still have been in progress. Passed in because reading
+   * `runs/` is the caller's business — the CLI has a directory, a test has a literal.
    */
-  seenAlertIds: Set<string>;
+  readHistory: () => Promise<Map<string, AlertHistory>>;
+  now: () => number;
   sleep: (ms: number) => Promise<void>;
   log: (message: string) => void;
   signal?: AbortSignal;
@@ -106,8 +106,14 @@ export interface CycleReport {
   seen: number;
   skippedAlreadyRun: number;
   skippedByStatus: number;
-  skippedParked: number;
+  /** New alerts started this cycle. */
   started: string[];
+  /** Alerts started again this cycle, by id (PRD-16 D5). */
+  retried: string[];
+  /** Alerts that will be tried again later. */
+  waiting: number;
+  /** Alerts the loop will not try again. */
+  gaveUp: number;
   truncated: boolean;
   /** Distinct vendor status values observed, so `WATCH_SKIP_STATUSES` can be configured (AC23). */
   statusValues: string[];
@@ -116,68 +122,148 @@ export interface CycleReport {
   backoffMs: number;
 }
 
+/** How long a given-up alert stays in the loop's reporting. */
+const GAVE_UP_REPORTED_MS = 30 * 24 * 60 * 60_000;
+
+const UNTRIED: AlertHistory = {
+  done: false,
+  attempts: 0,
+  lastAttemptAt: 0,
+  notBefore: 0,
+  unsettled: false,
+  expired: false,
+};
+
 /**
- * Poll, investigate what is new, report, sleep.
+ * Poll, investigate what is new, repeat what is due, report, sleep.
  *
- * "New" is the sliding window intersected with "has no run artifact" (D10), and neither half writes
- * state — which is what keeps D6's removal of state management honest rather than moving the state
- * somewhere else.
+ * "New" is the sliding window intersected with "no artifact says it was started" (PRD-10 D10), and
+ * "due" is read off the same artifacts (PRD-16 D2). Neither writes state — which is what keeps D6's
+ * removal of state management honest rather than moving the state somewhere else.
  */
 export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<CycleReport[]> {
   assertWatchWindow(options);
 
-  const { control, seenAlertIds, log } = deps;
+  const { control, log, now } = deps;
   // A function, not a narrowed read: `signal.aborted` flips underneath the loop, and TypeScript
   // narrows it to `false` after the first check inside a block it believes is synchronous.
   const aborted = (): boolean => deps.signal?.aborted === true;
-  const failures = new Map<string, number>();
-  const parked = new Set<string>();
+  /** Every alert that was ever started: from the artifacts first, then from the control's events. */
+  const history = await deps.readHistory();
+  /** Runs in flight, by run id. Holds an alert back between `start` and the event that settles it. */
+  const inFlight = new Map<string, string>();
+  /** Cancelled by the operator, who knows why it stopped. Held back for the process lifetime. */
+  const cancelled = new Set<string>();
   const reports: CycleReport[] = [];
   /** Consecutive failed polls. Reset on the first success, so backoff is not sticky. */
   let pollFailures = 0;
   let spentUsd = 0;
   let reportedStatusValues = false;
 
+  const claimed = (alertId: string): boolean =>
+    cancelled.has(alertId) || [...inFlight.values()].includes(alertId);
+  const isGivenUp = (entry: AlertHistory): boolean =>
+    !entry.done &&
+    !entry.unsettled &&
+    (entry.attempts >= options.maxFailuresPerAlert || entry.expired);
+  const isWaiting = (alertId: string, entry: AlertHistory): boolean =>
+    !entry.done && !isGivenUp(entry) && !claimed(alertId);
+  const isDue = (alertId: string, entry: AlertHistory): boolean =>
+    isWaiting(alertId, entry) && !entry.unsettled && now() >= entry.notBefore;
+
+  const waiting = (): [string, AlertHistory][] =>
+    [...history].filter(([alertId, entry]) => isWaiting(alertId, entry));
+  const gaveUp = (): [string, AlertHistory][] =>
+    [...history].filter(
+      ([, entry]) => isGivenUp(entry) && now() - entry.lastAttemptAt <= GAVE_UP_REPORTED_MS,
+    );
+
   const unsubscribe = control.subscribe((event: ControlEvent) => {
+    if (event.type === "run_started") inFlight.set(event.runId, event.alertId);
     if (event.type === "run_completed") {
-      seenAlertIds.add(event.alertId);
-      failures.delete(event.alertId);
+      inFlight.delete(event.runId);
+      history.set(event.alertId, {
+        ...(history.get(event.alertId) ?? UNTRIED),
+        done: true,
+        lastAttemptAt: now(),
+      });
       spentUsd += runCostUsd(event);
     }
+    if (event.type === "run_cancelled") {
+      inFlight.delete(event.runId);
+      cancelled.add(event.alertId);
+    }
     if (event.type === "run_failed") {
-      const count = (failures.get(event.alertId) ?? 0) + 1;
-      failures.set(event.alertId, count);
-      if (count >= options.maxFailuresPerAlert) {
-        parked.add(event.alertId);
-        log(
-          `[watch] parked ${event.alertId} after ${count} failed investigation(s) — ` +
-            `not retried in this process. Last error: ${event.error.message}`,
-        );
-        // The claim is released here too, so `parked` is what stops the retry and the cycle report
-        // says *parked* rather than *already run*. §7 asks for parked alerts to be visible; a park
-        // counted as an ordinary skip is a park nobody can see.
-        seenAlertIds.delete(event.alertId);
+      inFlight.delete(event.runId);
+      // Refused before it began because attached consoles hold every slot. Nothing was attempted and
+      // no artifact exists, so the alert stays what it was and the next cycle takes it.
+      if (event.error.name === "ConcurrencyLimitError") {
+        log(`[watch] ${event.alertId} not started — ${event.error.message}`);
         return;
       }
-      /**
-       * Release the in-flight claim so a failure can be retried (PRD-10 AC10).
-       *
-       * `seenAlertIds` carries two things that look alike and are not: alerts with a run artifact
-       * on disk, seeded at startup, and alerts this loop has *in flight*, claimed just before
-       * `start`. The claim exists only to stop the same alert being started twice before its first
-       * run reports; a run that has already failed is not in flight, so holding its claim would
-       * make `maxFailuresPerAlert` unreachable and would drop an alert on one transient error for
-       * the rest of the process.
-       *
-       * Across processes the artifact still wins: a failed run wrote one, so the next startup seeds
-       * this alert as seen and does not retry it. Retrying is bounded to a single process lifetime,
-       * which is what AC10 asks for.
-       */
-      seenAlertIds.delete(event.alertId);
+      const before = history.get(event.alertId) ?? UNTRIED;
+      const attempts = before.attempts + 1;
+      const entry: AlertHistory = {
+        ...before,
+        attempts,
+        lastAttemptAt: now(),
+        notBefore: now() + retryDelayMs(attempts),
+        unsettled: false,
+        lastError: event.error.name,
+      };
+      history.set(event.alertId, entry);
+      if (isGivenUp(entry)) {
+        log(
+          `[watch] gave up on ${event.alertId} after ${attempts} attempt(s). ` +
+            `"isophase investigate --alert ${event.alertId}" tries it once more. ` +
+            `Last error: ${event.error.message}`,
+        );
+      }
     }
   });
 
+  const investigate = async (alertId: string, alertTitle: string | undefined): Promise<void> => {
+    const runId = crypto.randomUUID();
+    // Claim before starting: `start` returns immediately and the run reports through `subscribe`,
+    // so without this the same alert could be started again before any artifact exists.
+    inFlight.set(runId, alertId);
+    const handle = control.start({
+      runId,
+      alertId,
+      ...(alertTitle === undefined ? {} : { alertTitle }),
+    });
+    await handle.settled;
+    inFlight.delete(runId);
+  };
+
+  const spendCeilingReached = (alertId: string): boolean => {
+    if (options.spendCeilingUsd === undefined || spentUsd < options.spendCeilingUsd) return false;
+    log(
+      `[watch] spend ceiling reached — $${spentUsd.toFixed(4)} of ` +
+        `$${options.spendCeilingUsd.toFixed(2)}. Stopping before ${alertId}.`,
+    );
+    return true;
+  };
+
+  /**
+   * Graceful shutdown (PRD-10 §4.2, AC11; PRD-16 §4.3).
+   *
+   * On the signal itself, not after the loop: the loop is waiting for the investigation it started,
+   * so a shutdown that waited for the loop would wait for the investigation too, outlast the grace
+   * period and leave an artifact that says `running` — indistinguishable from a crash.
+   */
+  const stopRunning = (): void => {
+    log("[watch] stopping — cancelling investigations still in flight.");
+    control.shutdown();
+  };
+  deps.signal?.addEventListener("abort", stopRunning, { once: true });
+
   try {
+    log(
+      `[watch] ${[...history.values()].filter((entry) => entry.done).length} alert(s) done, ` +
+        `${waiting().length} waiting for another attempt, ${gaveUp().length} given up.`,
+    );
+
     /**
      * Sequential on purpose, and this is the concurrency answer rather than an oversight.
      *
@@ -238,8 +324,10 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
         seen: alerts.length,
         skippedAlreadyRun: 0,
         skippedByStatus: 0,
-        skippedParked: 0,
         started: [],
+        retried: [],
+        waiting: 0,
+        gaveUp: 0,
         truncated: alerts.length >= options.listLimit,
         statusValues: [...new Set(alerts.map(statusOf))].toSorted(),
         haltedOnSpend: false,
@@ -262,43 +350,74 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
         );
       }
 
+      // A run that was still being written when it was last read has settled by now: it finished, it
+      // moved on, or its process is dead. Only the artifacts know which (PRD-16 D3).
+      const toSettle = [...history].filter(([, e]) => e.unsettled && now() >= e.notBefore);
+      if (toSettle.length > 0) {
+        const fresh = await deps.readHistory();
+        for (const [alertId] of toSettle) {
+          const entry = fresh.get(alertId);
+          if (entry === undefined) history.delete(alertId);
+          else history.set(alertId, entry);
+        }
+      }
+
       for (const alert of alerts) {
         if (aborted()) break;
-        if (seenAlertIds.has(alert.id)) {
+        const known = history.get(alert.id);
+        if (known?.done === true || claimed(alert.id)) {
           report.skippedAlreadyRun += 1;
           continue;
         }
-        if (parked.has(alert.id)) {
-          report.skippedParked += 1;
-          continue;
-        }
+        // Started before: the retries below decide, not the listing.
+        if (known !== undefined) continue;
         if (options.skipStatuses.has(statusOf(alert))) {
           report.skippedByStatus += 1;
           continue;
         }
-        if (options.spendCeilingUsd !== undefined && spentUsd >= options.spendCeilingUsd) {
+        if (spendCeilingReached(alert.id)) {
           report.haltedOnSpend = true;
-          log(
-            `[watch] spend ceiling reached — $${spentUsd.toFixed(4)} of ` +
-              `$${options.spendCeilingUsd.toFixed(2)}. Stopping before ${alert.id}.`,
-          );
           break;
         }
-
-        const runId = crypto.randomUUID();
-        // Claim before starting: `start` returns immediately and the run reports through
-        // `subscribe`, so without this the same alert is started again on the next pass through
-        // this loop and by the next cycle before any artifact exists.
-        seenAlertIds.add(alert.id);
         report.started.push(alert.id);
-        const handle = control.start({ runId, alertId: alert.id, alertTitle: alert.title });
-        await handle.settled;
+        await investigate(alert.id, alert.title);
       }
 
+      /**
+       * Retries, after everything new (PRD-16 D5, D8).
+       *
+       * From the history and not from the listing, so an alert that has left the window is still
+       * finished. Longest overdue first, and each is looked at again right before it starts: an
+       * attached console may have settled it while the ones before it ran.
+       */
+      const listed = new Map(alerts.map((alert) => [alert.id, alert] as const));
+      const due = [...history]
+        .filter(([alertId, entry]) => isDue(alertId, entry))
+        .toSorted(([, a], [, b]) => a.notBefore - b.notBefore);
+      for (const [alertId] of due) {
+        if (aborted() || report.haltedOnSpend) break;
+        const entry = history.get(alertId);
+        if (entry === undefined || !isDue(alertId, entry)) continue;
+        const alert = listed.get(alertId);
+        if (alert !== undefined && options.skipStatuses.has(statusOf(alert))) {
+          report.skippedByStatus += 1;
+          continue;
+        }
+        if (spendCeilingReached(alertId)) {
+          report.haltedOnSpend = true;
+          break;
+        }
+        report.retried.push(alertId);
+        await investigate(alertId, alert?.title);
+      }
+
+      report.waiting = waiting().length;
+      report.gaveUp = gaveUp().length;
       log(
         `[watch] cycle ${cycle}: ${report.seen} seen, ${report.skippedAlreadyRun} already run, ` +
-          `${report.skippedByStatus} skipped by status, ${report.skippedParked} parked, ` +
-          `${report.started.length} started, $${spentUsd.toFixed(4)} spent` +
+          `${report.skippedByStatus} skipped by status, ${report.started.length} started, ` +
+          `${report.retried.length} retried, ${report.waiting} waiting, ` +
+          `${report.gaveUp} given up, $${spentUsd.toFixed(4)} spent` +
           (options.spendCeilingUsd === undefined
             ? ""
             : ` of $${options.spendCeilingUsd.toFixed(2)}`),
@@ -313,20 +432,7 @@ export async function runWatch(options: WatchOptions, deps: WatchDeps): Promise<
     /* eslint-enable no-await-in-loop */
   } finally {
     unsubscribe();
-    if (aborted()) {
-      /**
-       * Graceful shutdown (PRD-10 §4.2, AC11).
-       *
-       * Breaking out of the loop stops it *starting* anything further; it does nothing about what
-       * is already running. `shutdown` is `InvestigationControl`'s "cancel everything still
-       * running", and without this call a SIGINT would leave in-flight investigations spending
-       * money on a loop that has already stopped caring about their results.
-       *
-       * In the `finally` so it runs whether the loop exited on the signal or threw on the way.
-       */
-      log("[watch] stopping — cancelling investigations still in flight.");
-      control.shutdown();
-    }
+    deps.signal?.removeEventListener("abort", stopRunning);
   }
 
   return reports;
@@ -338,8 +444,10 @@ function emptyCycle(): CycleReport {
     seen: 0,
     skippedAlreadyRun: 0,
     skippedByStatus: 0,
-    skippedParked: 0,
     started: [],
+    retried: [],
+    waiting: 0,
+    gaveUp: 0,
     truncated: false,
     statusValues: [],
     haltedOnSpend: false,

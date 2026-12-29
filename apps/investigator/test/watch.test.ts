@@ -4,6 +4,7 @@ import type { SecurityAlert } from "@soc/contracts";
 
 import type { InvestigationRun } from "../src/contracts/run.ts";
 import type { ControlEvent, InvestigationControl, StartRequest } from "../src/control.ts";
+import type { AlertHistory } from "../src/seen-alerts.ts";
 import {
   assertWatchWindow,
   runWatch,
@@ -15,7 +16,8 @@ import {
  * PRD-10 Phase 3 — the unattended loop.
  *
  * Every dependency is injected, so these run without a clock, a source or a model: `sleep` is a
- * no-op, `control` is a stub, and `maxCycles` bounds a loop that otherwise never returns.
+ * no-op, `control` is a stub, and `maxCycles` bounds a loop that otherwise never returns. The retry
+ * schedule over real artifacts is in `watch-retry.test.ts`.
  */
 
 const OPTIONS: WatchOptions = {
@@ -136,13 +138,32 @@ function fails(alertId: string): ControlEvent {
   };
 }
 
+function refused(alertId: string): ControlEvent {
+  return {
+    type: "run_failed",
+    runId: `run-${alertId}`,
+    alertId,
+    error: { name: "ConcurrencyLimitError", message: "Already running 2 investigation(s)." },
+  };
+}
+
+const DONE: AlertHistory = {
+  done: true,
+  attempts: 0,
+  lastAttemptAt: 0,
+  notBefore: 0,
+  unsettled: false,
+  expired: false,
+};
+
 function deps(control: Parameters<typeof runWatch>[1]["control"], seen: string[] = []) {
   const logs: string[] = [];
   return {
     logs,
     deps: {
       control,
-      seenAlertIds: new Set(seen),
+      readHistory: () => Promise.resolve(new Map(seen.map((id) => [id, DONE] as const))),
+      now: Date.now,
       sleep: () => Promise.resolve(),
       log: (message: string) => logs.push(message),
     },
@@ -200,17 +221,66 @@ describe("the unattended loop (PRD-10 §4.2)", () => {
     expect(logs.some((line) => line.includes("spend ceiling reached"))).toBe(true);
   });
 
-  test("AC10 — Given an alert that keeps failing, When it reaches the limit, Then it is parked, named, and not retried", async () => {
+  test("AC10 — Given an alert that keeps failing, When it reaches the limit, Then it is given up, named, and not retried", async () => {
     const alerts = [alert("a1")];
     const { control, started } = stubControl(alerts, fails);
     const { deps: d, logs } = deps(control);
+    let clock = 0;
 
-    const reports = await runWatch({ ...OPTIONS, maxCycles: 5 }, d);
+    const reports = await runWatch(
+      { ...OPTIONS, maxCycles: 5 },
+      { ...d, now: () => clock, sleep: () => Promise.resolve(void (clock += 5 * 60_000)) },
+    );
 
-    // Each failure removes the claim, so it is retried until the limit parks it: two attempts.
     expect(started).toEqual(["a1", "a1"]);
-    expect(logs.some((line) => line.includes("parked a1"))).toBe(true);
-    expect(reports.at(-1)?.skippedParked).toBe(1);
+    expect(reports.map((report) => report.retried)).toEqual([[], ["a1"], [], [], []]);
+    expect(logs.some((line) => line.includes("gave up on a1 after 2 attempt(s)"))).toBe(true);
+    expect(reports.at(-1)).toMatchObject({ waiting: 0, gaveUp: 1 });
+  });
+
+  test("Given every run slot is taken by an attached console, When the loop is refused, Then no attempt is counted", async () => {
+    const { control, started } = stubControl([alert("a1")], refused);
+    const { deps: d } = deps(control);
+
+    const reports = await runWatch({ ...OPTIONS, maxCycles: 3 }, d);
+
+    // Still new each time: no artifact exists, so nothing may say it was tried.
+    expect(started).toEqual(["a1", "a1", "a1"]);
+    expect(reports.at(-1)).toMatchObject({ waiting: 0, gaveUp: 0 });
+  });
+
+  test("Given an alert the operator cancelled, When its process polls on, Then it is not retried", async () => {
+    const { control, started } = stubControl([alert("a1")], (alertId) => ({
+      type: "run_cancelled",
+      runId: `run-${alertId}`,
+      alertId,
+    }));
+
+    const reports = await runWatch({ ...OPTIONS, maxCycles: 3 }, deps(control).deps);
+
+    expect(started).toEqual(["a1"]);
+    expect(reports.at(-1)).toMatchObject({ skippedAlreadyRun: 1, waiting: 0 });
+  });
+
+  test("Given a retry that is due, When the listing shows it closed or the ceiling is reached, Then it is left alone", async () => {
+    const failedOnce: AlertHistory = { ...DONE, done: false, attempts: 1 };
+    const history = () => Promise.resolve(new Map([["old", failedOnce]]));
+
+    const closed = stubControl([alert("old", "resolved")], completes());
+    const [skipped] = await runWatch(
+      { ...OPTIONS, skipStatuses: new Set(["resolved"]) },
+      { ...deps(closed.control).deps, readHistory: history },
+    );
+    expect(closed.started).toEqual([]);
+    expect(skipped).toMatchObject({ skippedByStatus: 1, waiting: 1 });
+
+    const costly = stubControl([alert("new")], completes(1));
+    const [halted] = await runWatch(
+      { ...OPTIONS, spendCeilingUsd: 0.5 },
+      { ...deps(costly.control).deps, readHistory: history },
+    );
+    expect(costly.started).toEqual(["new"]);
+    expect(halted?.haltedOnSpend).toBe(true);
   });
 
   test("a transient poll failure backs off, reports why, and the next cycle succeeds", async () => {
@@ -355,22 +425,31 @@ describe("the unattended loop (PRD-10 §4.2)", () => {
     ).toBe(true);
   });
 
-  test("AC11 — Given runs in flight, When the signal aborts, Then the control is shut down so they are cancelled", async () => {
+  test("AC11 — Given a run in flight, When the signal aborts, Then it is cancelled at once and not waited out", async () => {
     const controller = new AbortController();
-    let shutdowns = 0;
-    const { control, started } = stubControl([alert("a1"), alert("a2")], (alertId) => {
-      controller.abort();
-      return completes()(alertId);
-    });
-    const withShutdown = { ...control, shutdown: () => void (shutdowns += 1) };
-    const { deps: base, logs } = deps(withShutdown);
+    const { control, started } = stubControl([alert("a1"), alert("a2")], completes());
+    // Settles only when it is cancelled, as a real investigation does. A stub that settles by itself
+    // hid that the loop never told a running investigation to stop (PRD-16 §4.3).
+    let settle: (() => void) | undefined;
+    const pending = {
+      ...control,
+      start: (request: StartRequest) => {
+        started.push(request.alertId);
+        setTimeout(() => controller.abort(), 0);
+        return {
+          runId: request.runId,
+          settled: new Promise<void>((resolve) => {
+            settle = resolve;
+          }),
+        };
+      },
+      shutdown: () => settle?.(),
+    };
+    const { deps: base, logs } = deps(pending);
 
     await runWatch({ ...OPTIONS, maxCycles: 5 }, { ...base, signal: controller.signal });
 
-    // Breaking the loop stops it starting more; only `shutdown` stops what is already running.
-    // `executeRun` then records those as `interrupted` — proven in execute-run.test.ts.
     expect(started).toEqual(["a1"]);
-    expect(shutdowns).toBe(1);
     expect(logs.some((line) => line.includes("cancelling investigations still in flight"))).toBe(
       true,
     );

@@ -160,8 +160,11 @@ days. A failed write is logged and does not stop the loop.
 
 None outside the repository. In the source at v1.2.1, **Verified 2026-12-29**: the early artifact (`execute-run.ts`,
 `flushQueued("running")` before `investigateAlerts`), the seen-set (`seen-alerts.ts`), parking (`watch.ts`), start by id
-(`control.ts`, `StartRequest`), SIGTERM not reaching the run in progress (`watch.ts`, `finally`; `index.ts`, `stop`), the staleness rule (`apps/console/src/view/run-list.ts`), and that every reader of `runs/` uses the
-non-recursive `*.json`.
+(`control.ts`, `StartRequest`), SIGTERM not reaching the run in progress (`watch.ts`, `finally`; `index.ts`, `stop`), the staleness rule (`apps/console/src/view/run-list.ts`), ~~and that every reader of `runs/` uses the
+non-recursive `*.json`~~.
+→ corrected 2026-12-29: the console, `evaluate`, `queue:reset` and the loop do. The development script
+`scripts/comment-corpus.ts` walks its roots recursively, so it opens `.watch/status.json` too; it skips any file without
+`results`, so D9 stands.
 
 ## 5. Phasing
 
@@ -177,12 +180,12 @@ non-recursive `*.json`.
 
 The lab is Mock Sentinel with the Kusto Emulator; the model is any real one.
 
-- [ ] **AC1** — Given the loop investigating a lab alert, When it receives SIGTERM and is started again, Then the process exits within the grace period leaving the run `interrupted`, and the new one investigates that alert at once to a completed result with no attempt counted. _(test: e2e, lab)_
-- [ ] **AC2** — Given the loop investigating a lab alert, When it is killed with SIGKILL and started again, Then it leaves the alert alone until the dead run's own timeout plus one minute has passed, then investigates it to a completed result, with one attempt counted. _(test: e2e, lab, short timeout)_
-- [ ] **AC3** — Given the model endpoint is down when a new alert arrives, When it comes back after the first failed attempt, Then the same process finishes the alert about 5 minutes after that attempt. _(test: e2e, lab)_
-- [ ] **AC4** — Given an alert that fails every time, once with a failed result and once because it can no longer be read from the source, When the loop runs and is restarted between attempts, Then there are exactly 4 attempts at the spacing of D4, the alert is then given up in every later process, and a new alert arriving in between is investigated without waiting for it. _(test: integration, real artifacts on disk, injected clock)_
-- [ ] **AC5** — Given an alert with one failed attempt that the source no longer lists, When its retry is due, Then it is investigated. _(test: integration)_
-- [ ] **AC6** — Given a runs directory written by 1.2.1 with completed, failed, interrupted and killed runs, some older than 7 days, When the new loop starts, Then no completed alert is investigated again, the recent unfinished ones are retried, the old ones are not, and the never-started alerts of a stopped sweep are investigated only if the source still lists them. _(test: integration, artifacts captured from 1.2.1 lab runs)_
+- [x] **AC1** — Given the loop investigating a lab alert, When it receives SIGTERM and is started again, Then the process exits within the grace period leaving the run `interrupted`, and the new one investigates that alert at once to a completed result with no attempt counted. _(test: e2e, lab)_ _(evidence: apps/investigator/test/integration/watch-retry.e2e.test.ts:219 · `WATCH_E2E_TEST=true bun test apps/investigator/test/integration/watch-retry.e2e.test.ts -t "AC1 "` · 2026-12-29)_
+- [x] **AC2** — Given the loop investigating a lab alert, When it is killed with SIGKILL and started again, Then it leaves the alert alone until the dead run's own timeout plus one minute has passed, then investigates it to a completed result, with one attempt counted. _(test: e2e, lab, short timeout)_ _(evidence: apps/investigator/test/integration/watch-retry.e2e.test.ts:243 · `WATCH_E2E_TEST=true bun test apps/investigator/test/integration/watch-retry.e2e.test.ts -t "AC2 "` · 2026-12-29)_
+- [x] **AC3** — Given the model endpoint is down when a new alert arrives, When it comes back after the first failed attempt, Then the same process finishes the alert about 5 minutes after that attempt. _(test: e2e, lab)_ _(evidence: apps/investigator/test/integration/watch-retry.e2e.test.ts:266 · `WATCH_E2E_TEST=true bun test apps/investigator/test/integration/watch-retry.e2e.test.ts -t "AC3 "` · 2026-12-29)_
+- [x] **AC4** — Given an alert that fails every time, once with a failed result and once because it can no longer be read from the source, When the loop runs and is restarted between attempts, Then there are exactly 4 attempts at the spacing of D4, the alert is then given up in every later process, and a new alert arriving in between is investigated without waiting for it. _(test: integration, real artifacts on disk, injected clock)_ _(evidence: apps/investigator/test/watch-retry.test.ts:177 · `bun test apps/investigator/test/watch-retry.test.ts` · 2026-12-29)_
+- [x] **AC5** — Given an alert with one failed attempt that the source no longer lists, When its retry is due, Then it is investigated. _(test: integration)_ _(evidence: apps/investigator/test/watch-retry.test.ts:236 · `bun test apps/investigator/test/watch-retry.test.ts` · 2026-12-29)_
+- [x] **AC6** — Given a runs directory written by 1.2.1 with completed, failed, interrupted and killed runs, some older than 7 days, When the new loop starts, Then no completed alert is investigated again, the recent unfinished ones are retried, the old ones are not, and the never-started alerts of a stopped sweep are investigated only if the source still lists them. _(test: integration, artifacts captured from 1.2.1 lab runs)_ _(evidence: apps/investigator/test/watch-retry.test.ts:305 · `bun test apps/investigator/test/watch-retry.test.ts` · 2026-12-29)_
 - [ ] **AC7** — Given a running loop, When the source answers, an investigation lasts longer than two minutes, an alert is given up, the source stops answering, the process is stopped or killed, and a supervisor restarts it with a wrong secret, Then `status.json` shows each of these, `updatedAt` stands still only while no process runs, `lastSuccessfulPollAt` is missing after the failing restart, and the file never holds an alert title or entity. _(test: e2e, lab)_
 - [ ] **AC8** — Given an alert that was given up, When `isophase investigate --alert <id>` completes it and the loop is restarted, Then the alert is done and no longer listed as given up. _(test: e2e, lab)_
 
